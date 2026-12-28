@@ -12,7 +12,6 @@ import { DerivedStatsPanel } from './DerivedStatsPanel';
 import { calculateTotalStats, calculateXpRequired } from '../../services/statCalculator';
 import {
   Award,
-  Sparkles,
   TrendingUp,
   Shield,
   Edit2,
@@ -159,11 +158,11 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Banner: Character Overview & Identity */}
-      <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-5 shadow-lg">
+      <div className="panel-gradient rounded-2xl border border-[#323840] p-5 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           {/* Identity & Class Selector */}
           <div className="flex items-start gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#222c3c] border-2 border-cyan-500/50 flex items-center justify-center text-3xl shadow-lg shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-[#1d2126] border-2 border-[#B29670] flex items-center justify-center text-3xl shadow-lg shrink-0">
               {state.characterClass.id === 'warrior' && '⚔️'}
               {state.characterClass.id === 'mage' && '🔥'}
               {state.characterClass.id === 'rogue' && '🗡️'}
@@ -182,19 +181,19 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                       value={nameInput}
                       onChange={(e) => setNameInput(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleNameSave()}
-                      className="bg-[#12161f] text-white px-2.5 py-1 text-lg font-bold rounded border border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500 font-rpg"
+                      className="bg-[#0d0e11] text-[#E0DED9] px-2.5 py-1 text-lg font-bold rounded border border-[#B29670] focus:outline-none focus:ring-1 focus:ring-[#B29670] font-serif"
                       autoFocus
                     />
                     <button
                       onClick={handleNameSave}
-                      className="p-1.5 bg-emerald-600 hover:bg-emerald-500 rounded text-white"
+                      className="p-1.5 bg-[#B29670] hover:bg-[#D4B68C] rounded text-[#0d0e11]"
                     >
                       <Check className="w-4 h-4" />
                     </button>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 group">
-                    <h2 className="text-2xl font-bold text-white font-rpg">
+                    <h2 className="text-2xl font-bold text-[#E0DED9] font-serif">
                       {state.characterName}
                     </h2>
                     <button
@@ -202,7 +201,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         setNameInput(state.characterName);
                         setIsEditingName(true);
                       }}
-                      className="opacity-40 group-hover:opacity-100 text-slate-400 hover:text-cyan-400 transition"
+                      className="opacity-40 group-hover:opacity-100 text-[#969BA1] hover:text-[#D4B68C] transition"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
@@ -214,15 +213,15 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               <div className="relative mt-1">
                 <button
                   onClick={() => setIsClassDropdownOpen(!isClassDropdownOpen)}
-                  className="flex items-center gap-1.5 text-xs text-cyan-300 bg-[#222e40] hover:bg-[#2b3a50] px-2.5 py-1 rounded-md border border-[#3b4b66] transition font-medium"
+                  className="flex items-center gap-1.5 text-xs text-[#B29670] bg-[#1d2126] hover:bg-[#26292d] px-2.5 py-1 rounded-md border border-[#323840] transition font-medium"
                 >
                   <span>{state.characterClass.name}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-cyan-400" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[#B29670]" />
                 </button>
 
                 {isClassDropdownOpen && (
-                  <div className="absolute top-full left-0 mt-2 w-72 bg-[#1b2331] border border-[#37455d] rounded-xl shadow-2xl z-50 p-2 space-y-1">
-                    <div className="text-[11px] font-mono text-slate-400 px-2 py-1">
+                  <div className="absolute top-full left-0 mt-2 w-72 panel-gradient border border-[#323840] rounded-xl shadow-2xl z-50 p-2 space-y-1">
+                    <div className="text-[11px] font-mono text-[#969BA1] px-2 py-1">
                       Choose RPG Class Archetype:
                     </div>
                     {CHARACTER_CLASSES.map((cls) => (
@@ -231,17 +230,17 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
                         onClick={() => handleClassSelect(cls)}
                         className={`w-full text-left p-2 rounded-lg text-xs transition flex flex-col ${
                           state.characterClass.id === cls.id
-                            ? 'bg-cyan-950/60 text-cyan-200 border border-cyan-700/40'
-                            : 'hover:bg-[#253246] text-slate-200'
+                            ? 'bg-[#1d2126] text-[#E0DED9] border border-[#B29670]'
+                            : 'hover:bg-[#1d2126] text-[#969BA1]'
                         }`}
                       >
                         <div className="flex items-center justify-between font-bold">
                           <span>{cls.name}</span>
-                          <span className="text-[10px] uppercase font-mono text-cyan-400">
+                          <span className="text-[10px] uppercase font-mono text-[#B29670]">
                             {cls.primaryAttribute}
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">
+                        <span className="text-[10px] text-[#969BA1] line-clamp-1 mt-0.5">
                           {cls.classPerk}
                         </span>
                       </button>
@@ -251,10 +250,10 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               </div>
 
               {/* Class Perk Banner */}
-              <p className="text-xs text-slate-400 mt-2 font-mono flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <p className="text-xs text-[#969BA1] mt-2 font-mono flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-[#B29670] shrink-0" />
                 <span>
-                  <strong className="text-slate-300">Class Perk:</strong>{' '}
+                  <strong className="text-[#E0DED9]">Class Perk:</strong>{' '}
                   {state.characterClass.classPerk}
                 </span>
               </p>
@@ -262,39 +261,39 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
           </div>
 
           {/* Leveling & Progression Box */}
-          <div className="bg-[#12161f] p-4 rounded-xl border border-[#2b374a] min-w-[320px]">
+          <div className="bg-[#141619] p-4 rounded-xl border border-[#323840] min-w-[320px]">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-cyan-400" />
-                <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider font-mono">
+                <Award className="w-4 h-4 text-[#B29670]" />
+                <span className="text-xs font-semibold text-[#E0DED9] uppercase tracking-wider font-mono">
                   Level {state.progression.level}
                 </span>
               </div>
-              <div className="text-xs font-mono text-slate-400">
+              <div className="text-xs font-mono text-[#969BA1]">
                 {state.progression.experience} / {state.progression.experienceToNext} XP ({xpProgress}%)
               </div>
             </div>
 
             {/* XP Bar */}
-            <div className="w-full bg-[#1e2736] h-2.5 rounded-full overflow-hidden mb-3">
+            <div className="w-full bg-[#1d2126] h-2.5 rounded-full overflow-hidden mb-3 border border-[#323840]">
               <div
-                className="bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 h-full rounded-full transition-all duration-300"
+                className="bg-gradient-to-r from-[#B29670] to-[#D4B68C] h-full rounded-full transition-all duration-300"
                 style={{ width: `${xpProgress}%` }}
               />
             </div>
 
             {/* Controls: XP Curve & Level Up Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#232d3d]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#323840]">
               <div className="flex items-center gap-1">
-                <span className="text-[10px] text-slate-400 font-mono">Curve:</span>
+                <span className="text-[10px] text-[#969BA1] font-mono">Curve:</span>
                 {(['linear', 'exponential', 'quadratic'] as ProgressionCurve[]).map((c) => (
                   <button
                     key={c}
                     onClick={() => handleCurveChange(c)}
                     className={`text-[10px] font-mono px-2 py-0.5 rounded capitalize transition ${
                       state.progression.curve === c
-                        ? 'bg-cyan-900/60 text-cyan-300 font-bold border border-cyan-600/40'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? 'bg-[#1d2126] text-[#D4B68C] font-bold border border-[#B29670]'
+                        : 'text-[#969BA1] hover:text-[#E0DED9]'
                     }`}
                   >
                     {c}
@@ -305,16 +304,16 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => handleAddExperience(100)}
-                  className="text-[11px] font-mono bg-[#212c3d] hover:bg-[#2b3a50] text-slate-200 px-2 py-1 rounded border border-[#3b4b66] transition"
+                  className="text-[11px] font-mono bg-[#1d2126] hover:bg-[#26292d] text-[#E0DED9] px-2 py-1 rounded border border-[#323840] transition"
                   title="Add 100 XP to test leveling curve"
                 >
                   +100 XP
                 </button>
                 <button
                   onClick={() => handleAddExperience(state.progression.experienceToNext - state.progression.experience)}
-                  className="text-[11px] font-semibold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-2.5 py-1 rounded shadow transition flex items-center gap-1"
+                  className="text-[11px] font-semibold bg-[#26292d] hover:bg-[#323840] text-[#E0DED9] px-2.5 py-1 rounded shadow transition flex items-center gap-1 border border-[#B29670]/50"
                 >
-                  <TrendingUp className="w-3 h-3" />
+                  <TrendingUp className="w-3 h-3 text-[#B29670]" />
                   <span>Level Up!</span>
                 </button>
               </div>

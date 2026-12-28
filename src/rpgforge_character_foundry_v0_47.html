@@ -10,14 +10,14 @@
 body {
   margin: 0 auto;
   max-width: 1640px;
-  background: #151817;
-  color: #e5dfd1;
+  background: linear-gradient(135deg, #0a0c0e 0%, #141619 50%, #0d0e11 100%);
+  color: #E0DED9;
   font: 14px/1.45 "Inter", system-ui, -apple-system, sans-serif;
 }
 header {
   padding: 20px 28px;
-  background: #1d211e;
-  border-bottom: 1px solid #393d35;
+  background: linear-gradient(180deg, rgba(20, 22, 25, 0.98) 0%, rgba(13, 14, 17, 0.95) 100%);
+  border-bottom: 1px solid #323840;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -27,10 +27,10 @@ header {
 h1 {
   font: 28px Georgia, serif;
   margin: 2px 0 0;
-  color: #e5c58b;
+  color: #D4B68C;
   letter-spacing: 0.4px;
 }
-small, label { color: #a7ab9e; }
+small, label { color: #969BA1; }
 main {
   display: grid;
   grid-template-columns: 288px minmax(0, 1fr) 268px;
@@ -38,37 +38,38 @@ main {
 }
 aside, section {
   padding: 20px;
-  border-right: 1px solid #393d35;
+  border-right: 1px solid #323840;
 }
 aside {
-  background: #20241f;
+  background: linear-gradient(180deg, rgba(29, 33, 38, 0.95) 0%, rgba(20, 22, 25, 0.98) 100%);
   overflow-y: auto;
 }
 aside:last-child { border-right: none; }
 h2 {
   font-size: 11px;
   letter-spacing: 1.8px;
-  color: #c5ab7c;
+  color: #B29670;
   margin: 0 0 14px;
   text-transform: uppercase;
 }
 .section-divider {
   margin-top: 22px;
   padding-top: 16px;
-  border-top: 1px solid #333830;
+  border-top: 1px solid #323840;
 }
 label {
   display: block;
   margin: 12px 0 4px;
   font-size: 12px;
+  color: #969BA1;
 }
 select, button, input { font: inherit; }
 select, button {
-  background: #292e28;
-  color: #eee4d0;
-  border: 1px solid #494d42;
-  border-radius: 7px;
-  padding: 9px 10px;
+  background: #1d2126;
+  color: #E0DED9;
+  border: 1px solid #323840;
+  border-radius: 6px;
+  padding: 8px 10px;
   width: 100%;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -77,30 +78,30 @@ button {
   margin-top: 8px;
 }
 button:hover {
-  border-color: #d6b77a;
-  background: #323830;
+  border-color: #B29670;
+  background: #26292d;
 }
 button:focus-visible, select:focus-visible {
-  outline: 2px solid #d6b77a;
+  outline: 2px solid #B29670;
   outline-offset: 1px;
 }
 input[type=color] {
   width: 100%;
   height: 34px;
-  background: #292e28;
-  border: 1px solid #494d42;
+  background: #1d2126;
+  border: 1px solid #323840;
   border-radius: 6px;
   padding: 2px;
   cursor: pointer;
 }
 input[type=range] {
   width: 100%;
-  accent-color: #c5ab7c;
+  accent-color: #B29670;
 }
 input[type=file] {
   width: 100%;
   font-size: 12px;
-  color: #c5c9bc;
+  color: #969BA1;
 }
 .color-grid {
   display: grid;
@@ -113,20 +114,20 @@ input[type=file] {
 .prof-card {
   margin-top: 10px;
   padding: 11px 12px;
-  background: #181c18;
-  border: 1px solid #3c4237;
+  background: #141619;
+  border: 1px solid #323840;
   border-radius: 8px;
 }
 .prof-cat {
   font-size: 10px;
   letter-spacing: 1.4px;
   text-transform: uppercase;
-  color: #d6b77a;
+  color: #B29670;
   margin-bottom: 4px;
 }
 .prof-desc {
   font-size: 12px;
-  color: #c7c3b5;
+  color: #E0DED9;
   margin: 0 0 8px;
   line-height: 1.45;
 }
@@ -134,7 +135,7 @@ input[type=file] {
   font-size: 10px;
   letter-spacing: 1.1px;
   text-transform: uppercase;
-  color: #8f9688;
+  color: #969BA1;
   margin-bottom: 5px;
 }
 .chip-row {
@@ -148,18 +149,18 @@ input[type=file] {
   padding: 5px 8px;
   font-size: 11px;
   border-radius: 999px;
-  background: #272d25;
-  border: 1px solid #4d5344;
-  color: #e2d5b8;
+  background: #1d2126;
+  border: 1px solid #323840;
+  color: #E0DED9;
 }
 .chip:hover {
-  background: #3d3828;
-  border-color: #d6b77a;
+  background: #26292d;
+  border-color: #B29670;
 }
 .chip.active {
-  background: #77613d;
-  border-color: #e5c58b;
-  color: #fff6e2;
+  background: #493D2D;
+  border-color: #B29670;
+  color: #D4B68C;
 }
 .btn-row {
   display: grid;
@@ -167,7 +168,7 @@ input[type=file] {
   gap: 6px;
 }
 .btn-secondary {
-  background: #232822;
+  background: #1d2126;
   font-size: 12px;
   padding: 8px;
 }
@@ -175,18 +176,18 @@ input[type=file] {
 /* Stage & Canvas */
 .stage {
   text-align: center;
-  background: radial-gradient(ellipse at center, #363e35, #1b201d 75%);
+  background: radial-gradient(ellipse at center, #1d2126, #0d0e11 80%);
   display: flex;
   flex-direction: column;
   align-items: center;
   position: relative;
 }
 .checker {
-  background-color: #30352f;
-  background-image: conic-gradient(#41463e 25%, #30352f 0 50%, #41463e 0 75%, #30352f 0);
+  background-color: #141619;
+  background-image: conic-gradient(#1d2126 25%, #141619 0 50%, #1d2126 0 75%, #141619 0);
   background-size: 24px 24px;
 }
-.dark { background: #121613; }
+.dark { background: #0d0e11; }
 canvas {
   image-rendering: pixelated;
   max-width: 100%;
@@ -197,7 +198,7 @@ canvas {
   height: auto;
   display: block;
   margin: 8px auto;
-  filter: drop-shadow(0 10px 14px #0006);
+  filter: drop-shadow(0 10px 14px #000a);
 }
 .directions {
   display: flex;
@@ -211,10 +212,13 @@ canvas {
   min-width: 40px;
   padding: 8px 10px;
   margin-top: 0;
+  background: #1d2126;
+  border-color: #323840;
 }
 .directions .active {
-  background: #77613d;
-  border-color: #e5c58b;
+  background: #493D2D;
+  border-color: #B29670;
+  color: #D4B68C;
 }
 .directions button:disabled {
   opacity: 0.35;
@@ -231,9 +235,9 @@ canvas {
 #faceZoom {
   width: 128px;
   height: 128px;
-  border: 1px solid #62563d;
+  border: 1px solid #323840;
   border-radius: 8px;
-  background: #252b24;
+  background: #141619;
 }
 .stageinfo {
   display: flex;
@@ -242,9 +246,9 @@ canvas {
   margin: 14px auto 6px;
   width: 100%;
   max-width: 420px;
-  color: #c5ab7c;
+  color: #B29670;
   font-size: 12px;
-  border-top: 1px solid #ffffff1a;
+  border-top: 1px solid #323840;
   padding-top: 12px;
 }
 .transport {
@@ -252,22 +256,22 @@ canvas {
   gap: 6px;
 }
 #export {
-  background: #b89a65;
-  color: #171b17;
+  background: #B29670;
+  color: #0d0e11;
   font-weight: 700;
-  border-color: #d9bb82;
+  border-color: #D4B68C;
 }
 #export:hover {
-  background: #cba96e;
+  background: #D4B68C;
 }
 #exportPack {
-  background: #4e6b4c;
-  color: #f3efe4;
+  background: #26292d;
+  color: #E0DED9;
   font-weight: 700;
-  border-color: #7ea37a;
+  border-color: #B29670;
 }
 #exportPack:hover {
-  background: #5c7d59;
+  background: #323840;
 }
 #exportPack:disabled {
   opacity: 0.55;
@@ -276,15 +280,15 @@ canvas {
 .pack-box {
   margin-top: 14px;
   padding: 12px;
-  background: #181c18;
-  border: 1px solid #3c4237;
+  background: #141619;
+  border: 1px solid #323840;
   border-radius: 8px;
 }
 .pack-box h3 {
   font-size: 10px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: #d6b77a;
+  color: #B29670;
   margin: 0 0 8px;
 }
 .check-row {
@@ -293,13 +297,13 @@ canvas {
   gap: 8px;
   margin: 10px 0 4px;
   font-size: 12px;
-  color: #c7c3b5;
+  color: #E0DED9;
   cursor: pointer;
 }
 .check-row input[type=checkbox] {
   width: 16px;
   height: 16px;
-  accent-color: #c5ab7c;
+  accent-color: #B29670;
   margin: 0;
   cursor: pointer;
 }
@@ -311,20 +315,20 @@ canvas {
 .progress-bar {
   width: 100%;
   height: 8px;
-  background: #272d26;
+  background: #1d2126;
   border-radius: 999px;
   overflow: hidden;
-  border: 1px solid #444b3e;
+  border: 1px solid #323840;
 }
 .progress-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #b89a65, #89b87a);
+  background: linear-gradient(90deg, #B29670, #D4B68C);
   transition: width 0.12s ease;
 }
 .progress-text {
   font-size: 11px;
-  color: #c5ab7c;
+  color: #B29670;
   margin-top: 5px;
   text-align: center;
 }
@@ -334,13 +338,13 @@ canvas {
   position: fixed;
   bottom: 20px;
   right: 20px;
-  background: #232922;
-  color: #f4ebd8;
-  border: 1px solid #d6b77a;
+  background: #1d2126;
+  color: #E0DED9;
+  border: 1px solid #B29670;
   border-radius: 8px;
   padding: 11px 16px;
   font-size: 13px;
-  box-shadow: 0 8px 24px #00000080;
+  box-shadow: 0 8px 24px #000000a0;
   opacity: 0;
   pointer-events: none;
   transform: translateY(10px);

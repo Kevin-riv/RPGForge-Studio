@@ -29,7 +29,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '120 + (Vitality × 15) + (Strength × 4) + Gear',
       icon: Heart,
       color: 'text-rose-400',
-      bgColor: 'bg-rose-950/20 border-rose-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Max Mana',
@@ -38,7 +38,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '60 + (Intelligence × 12) + (Wisdom × 6) + Gear',
       icon: Zap,
       color: 'text-sky-400',
-      bgColor: 'bg-sky-950/20 border-sky-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Physical Attack',
@@ -46,8 +46,8 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       unit: 'DMG',
       formula: '15 + (Strength × 3.2) + (Dexterity × 1.1) + Weapon',
       icon: Sword,
-      color: 'text-amber-400',
-      bgColor: 'bg-amber-950/20 border-amber-800/30',
+      color: 'text-[#D4B68C]',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Magic Power',
@@ -56,7 +56,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '12 + (Intelligence × 3.5) + (Wisdom × 1.5) + Catalyst',
       icon: Sparkles,
       color: 'text-purple-400',
-      bgColor: 'bg-purple-950/20 border-purple-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Physical Defense',
@@ -65,7 +65,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '(Vitality × 1.8) + (Strength × 0.6) + Armor',
       icon: Shield,
       color: 'text-blue-400',
-      bgColor: 'bg-blue-950/20 border-blue-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Magic Defense',
@@ -74,7 +74,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '(Wisdom × 1.8) + (Intelligence × 0.9) + Wards',
       icon: ShieldCheck,
       color: 'text-cyan-400',
-      bgColor: 'bg-cyan-950/20 border-cyan-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Critical Chance',
@@ -83,7 +83,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '5% + (Dexterity × 0.4%) + (Agility × 0.2%)',
       icon: Target,
       color: 'text-emerald-400',
-      bgColor: 'bg-emerald-950/20 border-emerald-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Critical Multiplier',
@@ -92,7 +92,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '150% + (Dexterity × 0.6%)',
       icon: Crosshair,
       color: 'text-orange-400',
-      bgColor: 'bg-orange-950/20 border-orange-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Dodge Chance',
@@ -101,7 +101,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '(Agility × 0.35%) + (Dexterity × 0.15%)',
       icon: Wind,
       color: 'text-teal-400',
-      bgColor: 'bg-teal-950/20 border-teal-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Cooldown Reduction',
@@ -110,7 +110,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '(Wisdom × 0.3%) + (Agility × 0.1%) [Max 45%]',
       icon: Clock,
       color: 'text-indigo-400',
-      bgColor: 'bg-indigo-950/20 border-indigo-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Combat Initiative',
@@ -118,8 +118,8 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       unit: 'INIT',
       formula: '10 + (Agility × 2.2) + (Dexterity × 1.2)',
       icon: Gauge,
-      color: 'text-yellow-400',
-      bgColor: 'bg-yellow-950/20 border-yellow-800/30',
+      color: 'text-[#B29670]',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Health Regeneration',
@@ -128,7 +128,7 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '1.5 + (Vitality × 0.2) HP per turn',
       icon: Activity,
       color: 'text-green-400',
-      bgColor: 'bg-green-950/20 border-green-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
     {
       label: 'Mana Regeneration',
@@ -137,22 +137,22 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
       formula: '2.0 + (Wisdom × 0.25) MP per turn',
       icon: Droplet,
       color: 'text-sky-300',
-      bgColor: 'bg-sky-950/20 border-sky-800/30',
+      bgColor: 'bg-[#141619] border-[#323840]',
     },
   ];
 
   return (
-    <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-5 shadow-lg">
-      <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#2b374a]">
+    <div className="panel-gradient rounded-2xl border border-[#323840] p-5 shadow-xl">
+      <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#323840]">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-bold text-[#E0DED9] flex items-center gap-2">
             <span>Derived Combat Statistics</span>
           </h3>
-          <p className="text-xs text-slate-400 font-mono">
+          <p className="text-xs text-[#969BA1] font-mono">
             Automatically recalculated from Primary Attributes, Equipped Gear, and Skill Passives
           </p>
         </div>
-        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#222c3c] text-cyan-400 border border-cyan-800/30">
+        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#1d2126] text-[#B29670] border border-[#323840]">
           Godot 4 Formulas Active
         </span>
       </div>
@@ -163,10 +163,10 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
           return (
             <div
               key={i}
-              className={`p-3 rounded-xl border ${stat.bgColor} flex flex-col justify-between group hover:border-[#478cbf] transition-all relative overflow-hidden`}
+              className={`p-3 rounded-xl border ${stat.bgColor} flex flex-col justify-between group hover:border-[#B29670] transition-all relative overflow-hidden`}
             >
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] font-medium text-slate-400 truncate">
+                <span className="text-[11px] font-medium text-[#969BA1] truncate">
                   {stat.label}
                 </span>
                 <Icon className={`w-3.5 h-3.5 ${stat.color}`} />
@@ -177,13 +177,13 @@ export const DerivedStatsPanel: React.FC<DerivedStatsPanelProps> = ({ stats }) =
                   {stat.value}
                 </span>
                 {stat.unit && (
-                  <span className="text-[10px] font-mono text-slate-400 uppercase">
+                  <span className="text-[10px] font-mono text-[#969BA1] uppercase">
                     {stat.unit}
                   </span>
                 )}
               </div>
 
-              <div className="mt-2 text-[10px] text-slate-400 font-mono border-t border-slate-700/30 pt-1.5 truncate group-hover:text-slate-300">
+              <div className="mt-2 text-[10px] text-[#969BA1] font-mono border-t border-[#323840] pt-1.5 truncate group-hover:text-[#E0DED9]">
                 {stat.formula}
               </div>
             </div>

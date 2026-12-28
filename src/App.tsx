@@ -72,7 +72,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#151817] text-[#e5dfd1] flex flex-col selection:bg-[#c5ab7c]/30 selection:text-[#e5c58b]">
+    <div className="min-h-screen text-[#E0DED9] flex flex-col selection:bg-[#B29670]/30 selection:text-[#D4B68C]">
       {/* Top Header */}
       <Header
         state={state}
@@ -124,12 +124,12 @@ export function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-[#393d35] bg-[#1d211e] py-4 text-center text-xs text-[#a7ab9e] font-mono">
+      <footer className="border-t border-[#323840] panel-gradient py-4 text-center text-xs text-[#969BA1] font-mono">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>
             RPGForge v0.1 Alpha for Godot 4.2+ • MIT License • Offline Ready
           </span>
-          <span className="text-[#c5ab7c]">
+          <span className="text-[#B29670]">
             Professional Free Open-Source RPG Development Toolkit
           </span>
         </div>

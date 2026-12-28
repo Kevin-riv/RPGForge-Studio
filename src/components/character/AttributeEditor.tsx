@@ -1,7 +1,7 @@
 import React from 'react';
-import { Attributes, AttributeType, DerivedStats, EquippedGear, SkillNode } from '../../types/rpg';
+import { Attributes, AttributeType, EquippedGear, SkillNode } from '../../types/rpg';
 import { calculateGearBonuses, calculatePassiveSkillBonuses } from '../../services/statCalculator';
-import { Plus, Minus, Info, RotateCcw } from 'lucide-react';
+import { Plus, Minus, RotateCcw } from 'lucide-react';
 
 interface AttributeEditorProps {
   attributes: Attributes;
@@ -32,84 +32,77 @@ export const AttributeEditor: React.FC<AttributeEditorProps> = ({
     impact: string;
     color: string;
     borderColor: string;
-    barColor: string;
   }[] = [
     {
       key: 'strength',
       name: 'Strength (STR)',
       description: 'Physical prowess, muscle density, and weapon swinging force.',
       impact: '+3.2 Phys Attack, +4 Max HP, +0.6 Phys Defense per point',
-      color: 'text-amber-400',
-      borderColor: 'border-amber-500/30',
-      barColor: 'from-amber-500 to-orange-600',
+      color: 'text-[#D4B68C]',
+      borderColor: 'border-[#323840]',
     },
     {
       key: 'dexterity',
       name: 'Dexterity (DEX)',
       description: 'Hand-eye coordination, precision striking, and critical finesse.',
       impact: '+0.4% Crit Chance, +0.6% Crit Damage, +1.1 Phys Attack',
-      color: 'text-emerald-400',
-      borderColor: 'border-emerald-500/30',
-      barColor: 'from-emerald-500 to-teal-600',
+      color: 'text-[#E0DED9]',
+      borderColor: 'border-[#323840]',
     },
     {
       key: 'vitality',
       name: 'Vitality (VIT)',
       description: 'Constitutional endurance, blood volume, and natural armor.',
       impact: '+15 Max HP, +1.8 Phys Defense, +0.2 HP/turn regen',
-      color: 'text-rose-400',
-      borderColor: 'border-rose-500/30',
-      barColor: 'from-rose-500 to-red-600',
+      color: 'text-[#D4B68C]',
+      borderColor: 'border-[#323840]',
     },
     {
       key: 'intelligence',
       name: 'Intelligence (INT)',
       description: 'Arcane scholarship, runic mastery, and destructive spell energy.',
       impact: '+3.5 Magic Power, +12 Max MP, +0.9 Magic Defense',
-      color: 'text-purple-400',
-      borderColor: 'border-purple-500/30',
-      barColor: 'from-purple-500 to-indigo-600',
+      color: 'text-[#E0DED9]',
+      borderColor: 'border-[#323840]',
     },
     {
       key: 'wisdom',
       name: 'Wisdom (WIS)',
       description: 'Spiritual equilibrium, mental stamina, and elemental wards.',
       impact: '+1.5 Magic Power, +1.8 Magic Defense, +0.3% CDR, +0.25 MP regen',
-      color: 'text-cyan-400',
-      borderColor: 'border-cyan-500/30',
-      barColor: 'from-cyan-500 to-blue-600',
+      color: 'text-[#B29670]',
+      borderColor: 'border-[#323840]',
     },
     {
       key: 'agility',
       name: 'Agility (AGI)',
       description: 'Kinetic reflexes, evasion speed, and combat initiative.',
       impact: '+0.35% Dodge, +2.2 Turn Initiative, +0.1% CDR, +0.2% Crit',
-      color: 'text-teal-400',
-      borderColor: 'border-teal-500/30',
-      barColor: 'from-teal-500 to-emerald-600',
+      color: 'text-[#B29670]',
+      borderColor: 'border-[#323840]',
     },
   ];
 
   return (
-    <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-5 shadow-lg">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[#2b374a]">
+    <div className="panel-gradient rounded-2xl border border-[#323840] p-5 shadow-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[#323840]">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-bold text-[#E0DED9] flex items-center gap-2">
             <span>Primary Attributes</span>
           </h3>
-          <p className="text-xs text-slate-400 font-mono">
+          <p className="text-xs text-[#969BA1] font-mono">
             Invest character attribute points to customize your build
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-[#12161f] px-3 py-1.5 rounded-lg border border-[#303e54]">
-            <span className="text-xs text-slate-300 font-medium">Unallocated Points:</span>
+          <div className="flex items-center gap-2 bg-[#0d0e11] px-3 py-1.5 rounded-lg border border-[#323840]">
+            <span className="text-xs text-[#969BA1] font-medium">Unallocated Points:</span>
             <span
               className={`text-sm font-mono font-bold px-2 py-0.5 rounded ${
                 availablePoints > 0
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 animate-pulse'
-                  : 'bg-slate-800 text-slate-400'
+                  ? 'bg-[#1d2126] text-[#B29670] border border-[#B29670]/60 animate-pulse'
+                  : 'bg-[#141619] text-[#969BA1]'
               }`}
             >
               {availablePoints}
@@ -118,7 +111,7 @@ export const AttributeEditor: React.FC<AttributeEditorProps> = ({
 
           <button
             onClick={onResetAttributes}
-            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 bg-[#212c3d] hover:bg-[#2b3a50] px-3 py-1.5 rounded-lg border border-[#3b4b66] transition"
+            className="flex items-center gap-1.5 text-xs text-[#969BA1] hover:text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292d] px-3 py-1.5 rounded-lg border border-[#323840] transition"
             title="Reset allocated points"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -139,12 +132,12 @@ export const AttributeEditor: React.FC<AttributeEditorProps> = ({
           return (
             <div
               key={cfg.key}
-              className={`p-3.5 rounded-xl bg-[#1d2636] border ${cfg.borderColor} hover:border-[#478cbf] transition-all`}
+              className={`p-3.5 rounded-xl bg-[#141619] border ${cfg.borderColor} hover:border-[#B29670] transition-all`}
             >
               <div className="flex items-center justify-between mb-1.5">
                 <div>
                   <h4 className={`text-sm font-bold ${cfg.color}`}>{cfg.name}</h4>
-                  <p className="text-[11px] text-slate-400">{cfg.description}</p>
+                  <p className="text-[11px] text-[#969BA1]">{cfg.description}</p>
                 </div>
 
                 {/* Counter & Action buttons */}
@@ -152,16 +145,16 @@ export const AttributeEditor: React.FC<AttributeEditorProps> = ({
                   <button
                     onClick={() => onModifyAttribute(cfg.key, -1)}
                     disabled={!canDecrease}
-                    className="w-7 h-7 rounded bg-[#2a374c] hover:bg-[#364761] disabled:opacity-30 disabled:hover:bg-[#2a374c] flex items-center justify-center text-slate-200 font-bold transition border border-[#3e4f6d]"
+                    className="w-7 h-7 rounded bg-[#1d2126] hover:bg-[#26292d] disabled:opacity-35 disabled:hover:bg-[#1d2126] flex items-center justify-center text-[#E0DED9] font-bold transition border border-[#323840]"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
 
                   <div className="text-center min-w-[50px]">
-                    <span className="text-lg font-bold font-mono text-white block leading-none">
+                    <span className="text-lg font-bold font-mono text-[#E0DED9] block leading-none">
                       {totalVal}
                     </span>
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-[10px] font-mono text-[#969BA1]">
                       base: {currentVal}
                     </span>
                   </div>
@@ -169,30 +162,30 @@ export const AttributeEditor: React.FC<AttributeEditorProps> = ({
                   <button
                     onClick={() => onModifyAttribute(cfg.key, 1)}
                     disabled={availablePoints <= 0}
-                    className="w-7 h-7 rounded bg-[#3272a0] hover:bg-[#478cbf] disabled:opacity-30 disabled:hover:bg-[#3272a0] flex items-center justify-center text-white font-bold transition shadow-sm border border-cyan-400/40"
+                    className="w-7 h-7 rounded bg-[#26292d] hover:bg-[#323840] disabled:opacity-35 disabled:hover:bg-[#26292d] flex items-center justify-center text-[#E0DED9] font-bold transition shadow-sm border border-[#B29670]/60"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 text-[#B29670]" />
                   </button>
                 </div>
               </div>
 
               {/* Bonus tag badges */}
-              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-700/30 text-[10px] font-mono">
-                <span className="text-slate-400">Class: {classBase}</span>
+              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-[#323840] text-[10px] font-mono">
+                <span className="text-[#969BA1]">Class: {classBase}</span>
                 {gearBonus > 0 && (
-                  <span className="text-amber-300 bg-amber-950/40 px-1.5 py-0.5 rounded border border-amber-800/30">
+                  <span className="text-amber-300 bg-[#1d2126] px-1.5 py-0.5 rounded border border-[#323840]">
                     +{gearBonus} Gear
                   </span>
                 )}
                 {passiveBonus > 0 && (
-                  <span className="text-cyan-300 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/30">
+                  <span className="text-[#B29670] bg-[#1d2126] px-1.5 py-0.5 rounded border border-[#323840]">
                     +{passiveBonus} Passive
                   </span>
                 )}
               </div>
 
               {/* Impact formula note */}
-              <div className="mt-1.5 text-[10px] text-slate-400 font-mono">
+              <div className="mt-1.5 text-[10px] text-[#969BA1] font-mono">
                 {cfg.impact}
               </div>
             </div>

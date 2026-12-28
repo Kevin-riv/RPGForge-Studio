@@ -2,10 +2,10 @@
 
 @layer base {
   :root {
-    --obsidian: #141619;
-    --charcoal: #191B1E;
-    --iron: #26292D;
-    --steel: #41454A;
+    --obsidian: #0d0e11;
+    --charcoal: #141619;
+    --iron: #1d2126;
+    --steel: #323840;
     --forged-bronze: #B29670;
     --antique-gold: #D4B68C;
     --ivory: #E0DED9;
@@ -20,7 +20,9 @@
   body {
     font-family: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     color: var(--ivory);
-    background-color: var(--charcoal);
+    background: linear-gradient(135deg, #0a0c0e 0%, #141619 50%, #0d0e11 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
     overflow-x: hidden;
   }
 
@@ -33,6 +35,15 @@
   }
 }
 
+/* Professional black gradient surfaces */
+.panel-gradient {
+  background: linear-gradient(180deg, rgba(29, 33, 38, 0.95) 0%, rgba(20, 22, 25, 0.98) 100%);
+}
+
+.header-gradient {
+  background: linear-gradient(180deg, rgba(20, 22, 25, 0.98) 0%, rgba(13, 14, 17, 0.95) 100%);
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -40,7 +51,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--obsidian);
+  background: #090a0c;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -54,10 +65,10 @@
 
 /* Grid background for Skill Tree Canvas */
 .canvas-grid-pattern {
-  background-color: var(--obsidian);
+  background-color: #0d0e11;
   background-image: 
     radial-gradient(rgba(178, 150, 112, 0.15) 1px, transparent 1px),
-    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
   background-size: 32px 32px, 8px 8px;
   background-position: 0 0, 16px 16px;
 }

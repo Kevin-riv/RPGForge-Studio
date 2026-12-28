@@ -3,8 +3,6 @@ import { SkillBranch, SkillNode, RPGForgeState } from '../../types/rpg';
 import { SkillDetailModal } from './SkillDetailModal';
 import {
   RotateCcw,
-  Sparkles,
-  Zap,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -46,7 +44,6 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
 
   const isPrerequisiteMet = (skill: SkillNode): boolean => {
     if (skill.prerequisites.length === 0) return true;
-    // At least one prerequisite must have rank >= 1
     return skill.prerequisites.some((prereqId) => {
       const parent = skillMap.get(prereqId);
       return parent ? parent.currentRank > 0 : false;
@@ -65,7 +62,6 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
 
   const canDowngradeSkill = (skill: SkillNode): boolean => {
     if (skill.currentRank <= 0) return false;
-    // Check if any child depends on this skill having rank >= 1
     if (skill.currentRank === 1) {
       const hasDependentChildren = state.skillNodes.some(
         (child) =>
@@ -100,11 +96,11 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
 
   const handleDowngradeSkill = (skillId: string) => {
     onUpdateState((prev) => {
-      const target = prev.skillNodes.find((s) => s.id === skillId);
+      const target = prev.skillNodes.find((n) => n.id === skillId);
       if (!target || target.currentRank <= 0) return prev;
 
       const nextSkills = prev.skillNodes.map((node) => {
-        if (node.id === skillId) {
+        if (node.id === skillId && node.currentRank > 0) {
           return { ...node, currentRank: node.currentRank - 1 };
         }
         return node;
@@ -122,34 +118,34 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
   };
 
   const handleResetSkillTree = () => {
-    onUpdateState((prev) => {
-      let refundedPoints = 0;
-      const resetNodes = prev.skillNodes.map((node) => {
-        refundedPoints += node.currentRank;
-        return { ...node, currentRank: 0 };
-      });
+    if (window.confirm('Reset all allocated skill points and refund unspent points?')) {
+      onUpdateState((prev) => {
+        let refunded = 0;
+        const nextSkills = prev.skillNodes.map((node) => {
+          refunded += node.currentRank;
+          return { ...node, currentRank: 0 };
+        });
 
-      return {
-        ...prev,
-        skillNodes: resetNodes,
-        progression: {
-          ...prev.progression,
-          skillPoints: prev.progression.skillPoints + refundedPoints,
-        },
-      };
-    });
+        return {
+          ...prev,
+          skillNodes: nextSkills,
+          progression: {
+            ...prev.progression,
+            skillPoints: prev.progression.skillPoints + refunded,
+          },
+        };
+      });
+    }
   };
 
-  // Filter skills to display
-  const displayedSkills = state.skillNodes.filter((skill) => {
-    if (selectedBranch === 'all') return true;
-    return skill.branch === selectedBranch;
-  });
+  const displayedSkills = state.skillNodes.filter(
+    (skill) => selectedBranch === 'all' || skill.branch === selectedBranch
+  );
 
   return (
-    <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] shadow-lg overflow-hidden flex flex-col">
+    <div className="panel-gradient rounded-2xl border border-[#323840] shadow-xl overflow-hidden flex flex-col">
       {/* Top Toolbar */}
-      <div className="p-4 border-b border-[#2b374a] bg-[#141b26] flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 border-b border-[#323840] bg-[#141619] flex flex-wrap items-center justify-between gap-3">
         {/* Branch Selector Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {(['all', 'martial', 'sorcery', 'rogue', 'divine'] as (SkillBranch | 'all')[]).map(
@@ -161,13 +157,13 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
                   onClick={() => setSelectedBranch(b)}
                   className={`text-xs font-mono font-semibold px-3 py-1.5 rounded-lg capitalize transition flex items-center gap-1.5 ${
                     selectedBranch === b
-                      ? 'bg-cyan-900/70 text-cyan-200 border border-cyan-500/50 shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200 bg-[#1c2432]'
+                      ? 'bg-[#1d2126] text-[#E0DED9] border border-[#B29670]/60 shadow-sm'
+                      : 'text-[#969BA1] hover:text-[#E0DED9] bg-[#141619]'
                   }`}
                 >
                   <span>{b}</span>
                   {count !== null && (
-                    <span className="text-[10px] bg-[#12161f] text-cyan-400 px-1.5 py-0.2 rounded font-bold">
+                    <span className="text-[10px] bg-[#0d0e11] text-[#B29670] px-1.5 py-0.2 rounded font-bold border border-[#323840]">
                       {count} pts
                     </span>
                   )}
@@ -179,40 +175,40 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
 
         {/* Skill Points & Controls */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-[#12161f] px-3 py-1.5 rounded-lg border border-[#303e54]">
-            <span className="text-xs text-slate-300 font-medium">Unspent SP:</span>
+          <div className="flex items-center gap-2 bg-[#0d0e11] px-3 py-1.5 rounded-lg border border-[#323840]">
+            <span className="text-xs text-[#969BA1] font-medium">Unspent SP:</span>
             <span
               className={`text-sm font-mono font-bold px-2 py-0.5 rounded ${
                 state.progression.skillPoints > 0
-                  ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 animate-pulse'
-                  : 'bg-slate-800 text-slate-400'
+                  ? 'bg-[#1d2126] text-[#B29670] border border-[#B29670]/60 animate-pulse'
+                  : 'bg-[#141619] text-[#969BA1]'
               }`}
             >
               {state.progression.skillPoints}
             </span>
           </div>
 
-          <div className="flex items-center gap-1 bg-[#1c2432] p-1 rounded-lg border border-[#2d384c]">
+          <div className="flex items-center gap-1 bg-[#141619] p-1 rounded-lg border border-[#323840]">
             <button
               onClick={() => setZoomLevel((z) => Math.max(0.7, z - 0.1))}
-              className="p-1 text-slate-400 hover:text-white"
+              className="p-1 text-[#969BA1] hover:text-[#E0DED9]"
               title="Zoom Out"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="text-[10px] font-mono text-slate-300 px-1">
+            <span className="text-[10px] font-mono text-[#E0DED9] px-1">
               {Math.round(zoomLevel * 100)}%
             </span>
             <button
               onClick={() => setZoomLevel((z) => Math.min(1.4, z + 0.1))}
-              className="p-1 text-slate-400 hover:text-white"
+              className="p-1 text-[#969BA1] hover:text-[#E0DED9]"
               title="Zoom In"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => setZoomLevel(1)}
-              className="p-1 text-slate-400 hover:text-white"
+              className="p-1 text-[#969BA1] hover:text-[#E0DED9]"
               title="Reset Zoom"
             >
               <Maximize2 className="w-3.5 h-3.5" />
@@ -221,7 +217,7 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
 
           <button
             onClick={handleResetSkillTree}
-            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 bg-[#212c3d] hover:bg-[#2b3a50] px-3 py-1.5 rounded-lg border border-[#3b4b66] transition"
+            className="flex items-center gap-1.5 text-xs text-[#969BA1] hover:text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292d] px-3 py-1.5 rounded-lg border border-[#323840] transition"
             title="Refund all invested skill points"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -251,7 +247,6 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
                 if (!parent) return null;
                 if (selectedBranch !== 'all' && parent.branch !== selectedBranch) return null;
 
-                // Adjust positions based on branch view offset
                 const offsetX = selectedBranch === 'all' ? 0 : child.branch === 'sorcery' ? -240 : child.branch === 'rogue' ? -480 : child.branch === 'divine' ? -720 : 0;
 
                 const x1 = parent.position.x + 36 + offsetX;
@@ -269,10 +264,10 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
                       fill="none"
                       stroke={
                         isFullyMastered
-                          ? '#478cbf'
+                          ? '#B29670'
                           : isPathUnlocked
-                          ? '#2a638e'
-                          : '#253246'
+                          ? '#735e41'
+                          : '#323840'
                       }
                       strokeWidth={isFullyMastered ? 3.5 : 2}
                       strokeDasharray={isPathUnlocked ? undefined : '4 4'}
@@ -315,11 +310,11 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
                   className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shadow-xl transition-all relative border-2 ${
                     isUnlocked
                       ? isMaxRank
-                        ? 'bg-gradient-to-br from-[#274b68] to-[#1d3347] border-amber-400 shadow-amber-950/40 text-amber-300'
-                        : 'bg-gradient-to-br from-[#1b3d5c] to-[#162a3f] border-cyan-400 shadow-cyan-950/50 text-cyan-300'
+                        ? 'bg-gradient-to-br from-[#26292d] to-[#141619] border-[#D4B68C] shadow-amber-950/40 text-[#D4B68C]'
+                        : 'bg-gradient-to-br from-[#1d2126] to-[#141619] border-[#B29670] shadow-amber-950/30 text-[#E0DED9]'
                       : isAvailableToLearn
-                      ? 'bg-[#1e2736] border-dashed border-cyan-400/80 shadow-md text-cyan-200'
-                      : 'bg-[#151c27] border-slate-700 text-slate-500'
+                      ? 'bg-[#141619] border-dashed border-[#B29670]/80 shadow-md text-[#B29670]'
+                      : 'bg-[#0d0e11] border-[#323840] text-[#969BA1]'
                   }`}
                 >
                   {skill.branch === 'martial' && '⚔️'}
@@ -329,14 +324,14 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
 
                   {/* Lock icon if prerequisites not met */}
                   {isLocked && (
-                    <div className="absolute inset-0 bg-black/60 rounded-2xl flex items-center justify-center">
-                      <Lock className="w-4 h-4 text-slate-400" />
+                    <div className="absolute inset-0 bg-black/65 rounded-2xl flex items-center justify-center">
+                      <Lock className="w-4 h-4 text-[#969BA1]" />
                     </div>
                   )}
 
                   {/* Mastered badge checkmark */}
                   {isMaxRank && (
-                    <div className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-900 rounded-full p-0.5 shadow">
+                    <div className="absolute -top-1.5 -right-1.5 bg-[#B29670] text-[#0d0e11] rounded-full p-0.5 shadow">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     </div>
                   )}
@@ -346,17 +341,17 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
                 <span
                   className={`mt-1 text-[9px] font-mono font-bold px-1.5 py-0.2 rounded-full border shadow-sm ${
                     isMaxRank
-                      ? 'bg-amber-950 text-amber-300 border-amber-600/50'
+                      ? 'bg-[#26292d] text-[#D4B68C] border-[#B29670]'
                       : isUnlocked
-                      ? 'bg-cyan-950 text-cyan-300 border-cyan-600/50'
-                      : 'bg-[#12161f] text-slate-400 border-slate-700'
+                      ? 'bg-[#1d2126] text-[#B29670] border-[#323840]'
+                      : 'bg-[#0d0e11] text-[#969BA1] border-[#323840]'
                   }`}
                 >
                   {skill.currentRank} / {skill.maxRank}
                 </span>
 
                 {/* Name Label */}
-                <span className="text-[10px] font-bold text-slate-300 text-center line-clamp-1 w-20 leading-tight mt-0.5 group-hover:text-cyan-300">
+                <span className="text-[10px] font-bold text-[#969BA1] text-center line-clamp-1 w-20 leading-tight mt-0.5 group-hover:text-[#E0DED9]">
                   {skill.name}
                 </span>
               </div>
