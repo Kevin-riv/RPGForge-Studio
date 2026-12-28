@@ -1,0 +1,8 @@
+{
+  "name": "RPGForge - Modular Godot 4 RPG Studio & Simulator",
+  "description": "An interactive web studio and simulator for RPGForge, the modular Godot 4 RPG framework featuring character progression, visual skill trees, inventory, equipment, tactical combat, and GDScript code export.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

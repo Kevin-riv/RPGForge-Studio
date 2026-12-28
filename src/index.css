@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --obsidian: #141619;
+    --charcoal: #191B1E;
+    --iron: #26292D;
+    --steel: #41454A;
+    --forged-bronze: #B29670;
+    --antique-gold: #D4B68C;
+    --ivory: #E0DED9;
+    --muted-silver: #969BA1;
+    --deep-bronze: #493D2D;
+    --success: #729780;
+    --warning: #D2A45D;
+    --error: #BD6868;
+    --info: #829BB8;
+  }
+
+  body {
+    font-family: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    color: var(--ivory);
+    background-color: var(--charcoal);
+    overflow-x: hidden;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .font-rpg {
+    font-family: 'Cinzel', serif;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--obsidian);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--steel);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--forged-bronze);
+}
+
+/* Grid background for Skill Tree Canvas */
+.canvas-grid-pattern {
+  background-color: var(--obsidian);
+  background-image: 
+    radial-gradient(rgba(178, 150, 112, 0.15) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px, 8px 8px;
+  background-position: 0 0, 16px 16px;
+}
+
+/* Float animations */
+@keyframes float-damage {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-50px) scale(0.9);
+  }
+}
+
+.animate-damage-float {
+  animation: float-damage 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pulse-subtle {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 2s ease-in-out infinite;
+}
