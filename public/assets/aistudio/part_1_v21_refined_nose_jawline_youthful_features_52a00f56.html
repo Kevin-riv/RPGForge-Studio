@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Part 1 (v21): Refined Nose, Jawline & Youthful Features</title>
+  <style>
+    body {
+      margin: 0;
+      background: #08080a;
+      color: #eaeaea;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+    canvas {
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    #ui {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      max-width: fit-content;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: rgba(18, 18, 22, 0.88);
+      padding: 9px 13px;
+      border-radius: 9px;
+      border: 1px solid #2e3038;
+      backdrop-filter: blur(8px);
+      align-items: center;
+      font-size: 12px;
+      z-index: 10;
+    }
+    .sep {
+      width: 1px;
+      height: 18px;
+      background: #383a42;
+      margin: 0 4px;
+    }
+    button {
+      background: #22242a;
+      color: #ddd;
+      border: 1px solid #3c3f4a;
+      border-radius: 5px;
+      padding: 6px 11px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    button:hover { background: #323540; color: #fff; }
+    button.active { background: #3b5bdb; border-color: #748ffc; color: #fff; }
+    button.focus-btn.active { background: #2b8a3e; border-color: #69db7c; color: #fff; }
+    .label { color: #8c92a4; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 2px; }
+    #hint {
+      position: fixed;
+      bottom: 12px;
+      left: 14px;
+      color: #888;
+      font-size: 11px;
+      pointer-events: none;
+      background: rgba(10, 10, 14, 0.55);
+      padding: 4px 8px;
+      border-radius: 5px;
+    }
+    #tune-panel {
+      position: fixed;
+      top: 66px;
+      right: 14px;
+      width: 230px;
+      background: rgba(18, 18, 22, 0.92);
+      border: 1px solid #2e3038;
+      border-radius: 10px;
+      padding: 12px 14px;
+      backdrop-filter: blur(10px);
+      font-size: 12px;
+      z-index: 10;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #tune-panel.open { display: flex; }
+    .tune-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      color: #eef;
+    }
+    .tune-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tune-row label {
+      display: flex;
+      justify-content: space-between;
+      color: #b8becf;
+      font-size: 11px;
+    }
+    .tune-row input[type="range"] {
+      width: 100%;
+      accent-color: #4c6ef5;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <!-- Main Viewport Controls -->
+  <div id="ui">
+    <strong>C² Figure v21</strong>
+    <div class="sep"></div>
+    <button id="btn-persp" class="active" onclick="setView(0.28, 0.02, 0, this)">3/4</button>
+    <button onclick="setView(0.0, 0.0, 1, this)">Front</button>
+    <button onclick="setView(-Math.PI/2, 0.0, 1, this)">Left</button>
+    <button onclick="setView(Math.PI, 0.0, 1, this)">Back</button>
+    <button onclick="setView(Math.PI/2, 0.0, 1, this)">Right</button>
+    <div class="sep"></div>
+    <span class="label">Inspect:</span>
+    <button class="focus-btn" onclick="setFocus(0.05, 1.56, null, this)">Full</button>
+    <button class="focus-btn active" onclick="setFocus(0.47, 0.44, 0.28, this)">Head</button>
+    <button class="focus-btn" onclick="setFocus(0.20, 0.72, 0.28, this)">Shoulders</button>
+    <button class="focus-btn" onclick="setFocus(0.05, 0.74, 0.18, this)">Chest/Abs</button>
+    <button class="focus-btn" onclick="setFocus(-0.19, 0.70, 0.24, this)">Pelvis/Groin</button>
+    <button class="focus-btn" onclick="setFocus(-0.18, 0.70, 2.72, this)">Back/Glutes</button>
+    <div class="sep"></div>
+    <button id="btn-cut" onclick="toggleCut()">Ends: Full Head/Limbs</button>
+    <button id="btn-mat" onclick="toggleMat()">Mode: Silver Sculpt</button>
+    <button id="btn-tune" onclick="toggleTune()">Tune</button>
+  </div>
+
+  <!-- Collapsible Live Sculpt Parameter Sliders -->
+  <div id="tune-panel">
+    <div class="tune-header">
+      <span>Live Sculpt Controls</span>
+      <button onclick="resetTune()" style="padding:3px 8px;font-size:11px;">Reset</button>
+    </div>
+    <div class="tune-row">
+      <label><span>Waist Pinch</span><span id="val-waist">1.00</span></label>
+      <input id="sl-waist" type="range" min="0.50" max="1.50" step="0.01" value="1.00">
+    </div>
+    <div class="tune-row">
+      <label><span>Chest Projection</span><span id="val-chest">1.00</span></label>
+      <input id="sl-chest" type="range" min="0.72" max="1.30" step="0.01" value="1.00">
+    </div>
+    <div class="tune-row">
+      <label><span>Gravity Sag</span><span id="val-sag">0.24</span></label>
+      <input id="sl-sag" type="range" min="0.00" max="0.65" step="0.01" value="0.24">
+    </div>
+    <div class="tune-row">
+      <label><span>Glute Fullness</span><span id="val-glute">1.00</span></label>
+      <input id="sl-glute" type="range" min="0.75" max="1.28" step="0.01" value="1.00">
+    </div>
+  </div>
+
+  <div id="hint">Drag to orbit • Scroll / Pinch to zoom • Shift+Drag to pan vertically</div>
+  <canvas id="gl"></canvas>
+
+<script>
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2');
+
+// Fullscreen quad vertex shader
+const vs = `#version 300 es
+in vec2 a_pos;
+void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+
+// Raymarched C2-continuous anatomical SDF fragment shader (v20)
+const fs = `#version 300 es
+precision highp float;
+
+uniform vec2 u_res;
+uniform vec2 u_rot;
+uniform float u_zoom;
+uniform float u_panY;
+uniform int u_ortho;
+uniform int u_matMode; // 0 = Silver Sculpt, 1 = Warm Clay, 2 = Portrait Grid, 3 = Zebra Curvature
+uniform int u_cutMode; // 0 = Full Head & Limb Starts, 1 = Curved Polygroup Boundary
+uniform float u_waist;
+uniform float u_chest;
+uniform float u_sag;
+uniform float u_glute;
+out vec4 fragColor;
+
+// =========================================================================
+// C2-CONTINUOUS SMOOTH OPERATORS & SDF PRIMITIVES
+// =========================================================================
+float sq(float x) {
+  return x * x;
+}
+
+float sminC2(float a, float b, float k) {
+  float kk = max(k, 1e-5);
+  float h = max(kk - abs(a - b), 0.0) / kk;
+  return min(a, b) - h * h * h * kk * (1.0 / 6.0);
+}
+
+float smaxC2(float a, float b, float k) {
+  return -sminC2(-a, -b, k);
+}
+
+float smoothstepC2(float e0, float e1, float x) {
+  float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+float sdEllipsoid(vec3 p, vec3 r) {
+  float k0 = length(p / r);
+  float k1 = length(p / (r * r));
+  return k0 * (k0 - 1.0) / max(k1, 1e-5);
+}
+
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r1, float r2) {
+  vec3 ba = b - a;
+  float h = clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length((p - a) - ba * h) - mix(r1, r2, h);
+}
+
+float sdAsymTorsoSlice(vec2 p, float rx, float rzFront, float rzBack, float power) {
+  float rz = mix(rzBack, rzFront, smoothstepC2(-0.075, 0.075, p.y));
+  vec2 q = vec2(abs(p.x) / rx, abs(p.y) / rz);
+  float d = pow(pow(q.x + 1e-6, power) + pow(q.y + 1e-6, power), 1.0 / power);
+  return (d - 1.0) * min(rx, min(rzFront, rzBack));
+}
+
+// =========================================================================
+// 1. HIGHER, PERKIER, INNER-ROUND BILATERAL BREASTS
+// =========================================================================
+float evalSingleBreast(vec3 p, float side, float sag, float chestScale) {
+  vec3 symP = vec3(p.x * side, p.y, p.z);
+  float dPecTail = sdCapsule(symP, vec3(0.068, 0.212, 0.058), vec3(0.158, 0.264, 0.016), 0.035, 0.023);
+
+  vec3 bp = vec3(p.x - side * 0.072, p.y - 0.175, p.z - 0.060);
+
+  float ba = side * 0.155;
+  float cy = cos(ba);
+  float sy = sin(ba);
+  bp.xz = vec2(cy * bp.x - sy * bp.z, sy * bp.x + cy * bp.z);
+
+  float forwardProj = max(0.0, bp.z + 0.032);
+  bp.y += (sag * 0.88) * forwardProj * forwardProj;
+  bp.x -= side * 0.028 * pow(forwardProj + 1e-6, 1.5);
+
+  float bUpperMask = smoothstepC2(-0.025, 0.052, bp.y);
+  float bry = mix(0.058, 0.084, bUpperMask);
+  float innerSide = smoothstepC2(0.020, -0.045, side * bp.x);
+  float brx = mix(0.071, 0.076, innerSide);
+  float brz = 0.066 * chestScale;
+
+  float dBreast = sdEllipsoid(bp, vec3(brx, bry, brz)) * 0.78;
+  dBreast = sminC2(dBreast, dPecTail, 0.038);
+
+  float nTip = length(bp - vec3(side * 0.006, -0.005, brz - 0.003)) - 0.0044;
+  return sminC2(dBreast, nTip, 0.013);
+}
+
+// =========================================================================
+// 2. LIFTED SPHERICAL TEARDROP GLUTES (Bounded Anteriorly)
+// =========================================================================
+float evalSingleGlute(vec3 p, float side, float sag, float gluteScale) {
+  vec3 gp = vec3(p.x - side * 0.063, p.y + 0.172, p.z + 0.058);
+
+  float gca = cos(side * 0.07);
+  float gsa = sin(side * 0.07);
+  gp.xy = vec2(gca * gp.x - gsa * gp.y, gsa * gp.x + gca * gp.y);
+
+  float gtx = 0.19;
+  float ctx = cos(gtx);
+  float stx = sin(gtx);
+  gp.yz = vec2(ctx * gp.y + stx * gp.z, -stx * gp.y + ctx * gp.z);
+
+  float backProj = max(0.0, -gp.z + 0.024);
+  gp.y += (sag * 0.30) * backProj * backProj;
+
+  float gUpper = smoothstepC2(-0.042, 0.060, gp.y);
+  float gry    = mix(0.075, 0.106, gUpper);
+  float grx    = mix(0.081, 0.068, gUpper);
+  float grz    = mix(0.095 * gluteScale, 0.054, smoothstepC2(-0.020, 0.030, gp.z));
+
+  return sdEllipsoid(gp, vec3(grx, gry, grz)) * 0.80;
+}
+
+// =========================================================================
+// 3. ANATOMICAL Q-ANGLE THIGH, RECTUS FEMORIS & ADDUCTOR CONE
+// =========================================================================
+float evalSingleThigh(vec3 p, float side) {
+  float quadCurveZ    = 0.014 * exp(-sq((p.y + 0.255) / 0.135));
+  float trochanterArc = 0.016 * exp(-sq((p.y + 0.165) / 0.130));
+  vec3 tp = vec3(p.x * side, p.y, p.z);
+
+  vec3 a = vec3(0.084, -0.060, -0.024);
+  vec3 b = vec3(0.065, -0.430, -0.002);
+  vec3 ba = b - a;
+  float h = clamp(dot(tp - a, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+
+  vec3 centerOffset = vec3(trochanterArc, 0.0, quadCurveZ);
+  vec3 q = (tp - (a + ba * h)) - centerOffset;
+
+  float rMedial  = mix(0.064, 0.052, h);
+  float rLateral = mix(0.072, 0.054, h);
+  float rDepthZ  = mix(0.074, 0.062, h);
+  float rx = mix(rMedial, rLateral, smoothstepC2(-0.025, 0.025, q.x));
+  float minR = min(min(rMedial, rLateral), rDepthZ);
+  float dQuadShaft = (length(vec3(q.x / rx, q.y / minR, q.z / rDepthZ)) - 1.0) * minR * 0.88;
+
+  float dRectusSwell = sdCapsule(
+    tp,
+    vec3(0.096, -0.105, 0.024),
+    vec3(0.068, -0.355, 0.026),
+    0.044,
+    0.042
+  );
+
+  float dAdductor = sdEllipsoid(
+    tp - vec3(0.054, -0.258, -0.004),
+    vec3(0.044, 0.095, 0.056)
+  );
+
+  float dTFL = sdCapsule(
+    tp,
+    vec3(0.078, -0.025, -0.006),
+    vec3(0.088, -0.290,  0.002),
+    0.044,
+    0.054
+  );
+
+  float dThigh = sminC2(dQuadShaft, dRectusSwell, 0.042);
+  dThigh = sminC2(dThigh, dAdductor, 0.044);
+  dThigh = sminC2(dThigh, dTFL, 0.054);
+  return dThigh;
+}
+
+// =========================================================================
+// 4. POLISHED YOUTHFUL HEART-OVAL C2 FEMALE HEAD (v20)
+//    Matched to portrait reference features:
+//    - Soft, full youthful cheeks tapering smoothly to a petite heart-oval chin
+//    - Larger, open almond eyes with subtle upward lateral tilt & plush upper lid
+//    - Shorter, delicate bridge with a softly rounded, gently upturned nose tip
+//    - Shorter philtrum with fuller, pillow-soft Cupid's-bow lips
+// =========================================================================
+float evalHead(vec3 pLocal) {
+  // Head center at eye line: y_local = 0.516 (world y = 1.671), z = +0.008
+  vec3 hp = pLocal - vec3(0.0, 0.516, 0.008);
+  float ax = sqrt(hp.x * hp.x + 0.0000005);
+  vec3 symH = vec3(ax, hp.y, hp.z);
+
+  // -----------------------------------------------------------------------
+  // A. YOUTHFUL HEART-OVAL CRANIUM, FULL CHEEKS & PETITE CHIN
+  // -----------------------------------------------------------------------
+  float dCranium = sdEllipsoid(hp - vec3(0.0, 0.022, -0.014), vec3(0.0755, 0.088, 0.094)) * 0.90;
+
+  float faceAxisZ = 0.011 + 0.014 * smoothstepC2(0.040, -0.092, hp.y);
+  float jawNarrow = mix(1.0, 0.72, smoothstepC2(-0.020, -0.100, hp.y));
+  vec3 fp = vec3(hp.x / jawNarrow, hp.y + 0.013, hp.z - faceAxisZ);
+  float dFaceEgg = sdEllipsoid(fp, vec3(0.0715, 0.095, 0.0705)) * 0.82 * jawNarrow;
+
+  float head = sminC2(dCranium, dFaceEgg, 0.030);
+
+  // Soft, tapered feminine jawline & petite rounded chin
+  float dJaw = sdCapsule(symH, vec3(0.039, -0.062, 0.004), vec3(0.010, -0.095, 0.056), 0.0155, 0.0120);
+  float dChin = sdEllipsoid(hp - vec3(0.0, -0.094, 0.057), vec3(0.0205, 0.0138, 0.0225)) * 0.90;
+  float dMandible = sminC2(dJaw, dChin, 0.017);
+  head = sminC2(head, dMandible, 0.024);
+
+  // Ascending ramus & soft gonial angle so the jaw line reads cleanly from 3/4 and profile
+  float dRamus = sdCapsule(symH, vec3(0.057, -0.016, -0.002), vec3(0.041, -0.063, 0.005), 0.0155, 0.0145);
+  float dJawEdge = sminC2(dRamus, dMandible, 0.018);
+  head = sminC2(head, dJawEdge, 0.022);
+
+  // Cleanly trim under the jaw/chin with an upward-sloping submandibular plane
+  float underJawPlane = dot(hp - vec3(0.0, -0.104, 0.063), normalize(vec3(0.0, -0.92, 0.39)));
+  float underJawMask = smoothstepC2(-0.015, 0.030, hp.z);
+  head = smaxC2(head, underJawPlane - (1.0 - underJawMask) * 0.060, 0.012);
+
+  // Soft curved perioral cushion supporting the fuller lips
+  float dMuzzle = sdEllipsoid(hp - vec3(0.0, -0.065, 0.063), vec3(0.034, 0.023, 0.0225)) * 0.88;
+  head = sminC2(head, dMuzzle, 0.022);
+
+  // Youthful cheek apple fullness, soft brow arch & zero gaunt hollows
+  float frontFace = smoothstepC2(0.010, 0.055, hp.z);
+  float browY = 0.0205 + 0.0042 * exp(-sq((ax - 0.035) / 0.015)) - 0.0032 * sq(ax / 0.050);
+  float browRidge = exp(-sq((hp.y - browY) / 0.0100)) * exp(-sq((ax - 0.025) / 0.025));
+  float cheekApple = exp(-(sq((ax - 0.036) / 0.026) + sq((hp.y + 0.026) / 0.024)));
+  float mentoDip   = exp(-(sq(hp.x / 0.020) + sq((hp.y + 0.0845) / 0.0065))) * frontFace;
+
+  head += frontFace * (-0.0017 * browRidge - 0.0024 * cheekApple + 0.0018 * mentoDip);
+
+  // -----------------------------------------------------------------------
+  // B. LARGER, OPEN ALMOND EYES WITH SUBTLE UPWARD CANTHAL TILT
+  // -----------------------------------------------------------------------
+  float dOrbit = sdEllipsoid(symH - vec3(0.0318, 0.003, 0.0795), vec3(0.0218, 0.0138, 0.0115));
+  head = smaxC2(head, -dOrbit, 0.014);
+
+  vec3 eyeC = vec3(0.0315, 0.001, 0.0624);
+  vec3 ep = symH - eyeC;
+  float ec = cos(-0.110), es = sin(-0.110);
+  vec2 epTilt = vec2(ec * ep.x - es * ep.y, es * ep.x + ec * ep.y);
+
+  // Smooth continuous eyelid skin hugging the larger eyeball
+  float dLidDome = sdEllipsoid(ep, vec3(0.0180, 0.0152, 0.0150)) * 0.90;
+  head = sminC2(head, dLidDome, 0.0085);
+
+  // Larger, luminous almond palpebral fissure with soft arched upper lid
+  float eyeHalfW = 0.0148;
+  float nx = epTilt.x / eyeHalfW;
+  float yUpperLid =  0.0064 * (1.0 - nx * nx) + 0.0009 * clamp(nx, -1.0, 1.0);
+  float yLowerLid = -0.0044 * (1.0 - nx * nx);
+  float dAlmond2D = max(epTilt.y - yUpperLid, yLowerLid - epTilt.y);
+  float dEyeAperture = smaxC2(dAlmond2D, 0.0040 - ep.z, 0.0022);
+  head = smaxC2(head, -dEyeAperture, 0.0013);
+
+  // Soft supratarsal upper-lid fold + whisper-soft lower lash cushion
+  float yCrease = 0.0096 * (1.0 - 0.66 * nx * nx);
+  float upperFold = exp(-sq((epTilt.y - yCrease) / 0.0018))
+                  * exp(-sq(epTilt.x / 0.0148))
+                  * smoothstepC2(0.002, 0.011, ep.z);
+  float lowerFold = exp(-sq((epTilt.y + 0.0082 * (1.0 - 0.52 * nx * nx)) / 0.0026))
+                  * exp(-sq(epTilt.x / 0.0152))
+                  * smoothstepC2(0.001, 0.010, ep.z);
+  head += 0.0013 * upperFold + 0.0004 * lowerFold;
+
+  // Glossy spherical eyeball nestled inside the almond lids
+  float dEyeball = length(ep) - 0.0136;
+  head = sminC2(head, dEyeball, 0.0006);
+
+  // -----------------------------------------------------------------------
+  // C. DELICATE, SLIGHTLY SHORTER NOSE WITH SOFT UPTURNED TIP
+  // -----------------------------------------------------------------------
+  float dBridge   = sdCapsule(hp, vec3(0.0, 0.006, 0.0735), vec3(0.0, -0.0332, 0.0958), 0.0046, 0.0070);
+  float dNoseWall = sdCapsule(hp, vec3(0.0, -0.001, 0.0680), vec3(0.0, -0.0378, 0.0825), 0.0092, 0.0122);
+  float dTip      = sdEllipsoid(hp - vec3(0.0, -0.0338, 0.0968), vec3(0.0080, 0.0068, 0.0084));
+  float dNose     = sminC2(dBridge, dNoseWall, 0.0090);
+  dNose = sminC2(dNose, dTip, 0.0062);
+
+  // Angled nasal sidewalls forming a clean triangular pyramid from bridge to alae
+  float dSidewall = sdCapsule(symH, vec3(0.0048, -0.004, 0.0745), vec3(0.0112, -0.0372, 0.0842), 0.0042, 0.0056);
+  dNose = sminC2(dNose, dSidewall, 0.0058);
+
+  // Compact, softly rounded nasal wings tucked smoothly into the tip & cheek
+  float dAla = sdEllipsoid(symH - vec3(0.0108, -0.0382, 0.0836), vec3(0.0064, 0.0050, 0.0074));
+  dNose = sminC2(dNose, dAla, 0.0068);
+
+  // Subtle columella curving softly into the shorter philtrum
+  float dColumella = sdCapsule(hp, vec3(0.0, -0.0382, 0.0928), vec3(0.0, -0.0434, 0.0820), 0.0034, 0.0036);
+  dNose = sminC2(dNose, dColumella, 0.0042);
+
+  float kNose = mix(0.0040, 0.0130, smoothstepC2(-0.040, -0.018, hp.y));
+  head = sminC2(head, dNose, kNose);
+
+  // Subtle gentle concave bridge curve (feminine ski-slope refinement)
+  float radixDip = exp(-(sq(hp.x / 0.0080) + sq((hp.y + 0.0090) / 0.0105))) * frontFace;
+  head += 0.0011 * radixDip;
+
+  // Delicate teardrop nostril openings slightly visible on the upturned base
+  vec3 np = symH - vec3(0.0063, -0.0416, 0.0862);
+  float dNostril = sdEllipsoid(np, vec3(0.0031, 0.0024, 0.0044));
+  head = smaxC2(head, -dNostril, 0.0018);
+
+  // Subtle alar crease tucking the outer nostril base cleanly into the cheek
+  float alarCrease = exp(-(sq((ax - 0.0158) / 0.0048) + sq((hp.y + 0.0388) / 0.0052))) * frontFace;
+  head += 0.0012 * alarCrease;
+
+  // Soft, compact philtrum dimple
+  float philtrum = exp(-(sq(hp.x / 0.0038) + sq((hp.y + 0.0512) / 0.0058))) * frontFace;
+  head += 0.0011 * philtrum;
+
+  // -----------------------------------------------------------------------
+  // D. PLUSH, PILLOW-SOFT FULL LIPS WITH PRONOUNCED CUPID'S BOW
+  // -----------------------------------------------------------------------
+  float mouthHalfW = 0.0252;
+  float cxU = clamp(hp.x, -mouthHalfW, mouthHalfW);
+  float tU  = abs(cxU) / mouthHalfW;
+  float archZU = -1.75 * cxU * cxU;
+  float cupidBow = 0.0021 * exp(-sq((abs(cxU) - 0.0072) / 0.0055))
+                 - 0.0010 * exp(-sq(cxU / 0.0048));
+  float upperY = -0.0626 + cupidBow - 0.0052 * tU * tU;
+  float upperZ =  0.0846 + archZU + 0.0028 * exp(-sq(cxU / 0.0120));
+  float upperR = mix(0.0064, 0.0019, tU * tU);
+  float dUpperLip = length(vec3(hp.x - cxU, (hp.y - upperY) * 1.04, (hp.z - upperZ) * 0.90)) - upperR;
+
+  float lowerHalfW = 0.0234;
+  float cxL = clamp(hp.x, -lowerHalfW, lowerHalfW);
+  float tL  = abs(cxL) / lowerHalfW;
+  float archZL = -1.75 * cxL * cxL;
+  float lowerY = -0.0722 + 0.0042 * tL * tL;
+  float lowerZ =  0.0836 + archZL + 0.0025 * exp(-sq(cxL / 0.0145));
+  float lowerR = mix(0.0074, 0.0019, tL * tL);
+  float dLowerLip = length(vec3(hp.x - cxL, (hp.y - lowerY) * 1.06, (hp.z - lowerZ) * 0.90)) - lowerR;
+
+  float dLips = sminC2(dUpperLip, dLowerLip, 0.0012);
+  head = sminC2(head, dLips, 0.0050);
+
+  // Delicate relaxed lip parting line & softly tucked corners
+  float yPart = -0.0680 - 0.0010 * exp(-sq(ax / 0.0085)) + 0.0004 * sq(clamp(ax / mouthHalfW, 0.0, 1.0));
+  float partLine = exp(-sq((hp.y - yPart) / 0.0011))
+                 * (1.0 - smoothstepC2(0.0190, 0.0258, ax))
+                 * smoothstepC2(0.068, 0.083, hp.z);
+  float cornerTuck = exp(-(sq((ax - 0.0254) / 0.0042) + sq((hp.y + 0.0682) / 0.0036)))
+                   * smoothstepC2(0.064, 0.078, hp.z);
+  head += 0.0016 * partLine + 0.0012 * cornerTuck;
+
+  // -----------------------------------------------------------------------
+  // E. PROPORTIONAL TILTED ANATOMICAL EARS (Brow Line to Nose Base)
+  // -----------------------------------------------------------------------
+  vec3 earP = symH - vec3(0.0735, -0.016, -0.008);
+  float efc = cos(0.28), efs = sin(0.28);
+  earP.xy = vec2(efc * earP.x - efs * earP.y, efs * earP.x + efc * earP.y);
+  float etc = cos(0.22), ets = sin(0.22);
+  earP.yz = vec2(etc * earP.y - ets * earP.z, ets * earP.y + etc * earP.z);
+
+  float dEarShell = sdEllipsoid(earP, vec3(0.0056, 0.0285, 0.0155));
+  float dLobe = sdEllipsoid(earP - vec3(-0.0015, -0.0215, 0.0035), vec3(0.0052, 0.0095, 0.0095));
+  float dEar = sminC2(dEarShell, dLobe, 0.0065);
+
+  float dConcha = sdEllipsoid(earP - vec3(0.0042, 0.0015, 0.0015), vec3(0.0055, 0.0185, 0.0092));
+  dEar = smaxC2(dEar, -dConcha, 0.0038);
+
+  float dTragus = sdEllipsoid(earP - vec3(0.0018, -0.0055, 0.0105), vec3(0.0034, 0.0055, 0.0038));
+  dEar = sminC2(dEar, dTragus, 0.0030);
+
+  head = sminC2(head, dEar, 0.0068);
+
+  return head;
+}
+
+// =========================================================================
+// PART 1 (v20): MASTER C2 FIGURE SDF (POLISHED HEAD + ANATOMICAL TORSO)
+// =========================================================================
+float sdTorso(vec3 p) {
+  float absX = sqrt(p.x * p.x + 0.000006);
+  float y = p.y - 1.155;
+  vec3 sym = vec3(absX, y, p.z);
+  vec3 pLocal = vec3(p.x, y, p.z);
+
+  // -----------------------------------------------------------------------
+  // 1. ANTERIOR PELVIC TILT, CURVED MONS SHIELD & SLENDER NECK COLUMN
+  // -----------------------------------------------------------------------
+  float lumbar     =  0.030 * exp(-sq((y + 0.015) / 0.135));
+  float thoracic   = -0.014 * exp(-sq((y - 0.220) / 0.170));
+  float sacral     = -0.018 * exp(-sq((y + 0.145) / 0.125));
+  float neckShift  =  0.006 * smoothstepC2(0.25, 0.38, y) - 0.012 * smoothstepC2(0.36, 0.49, y);
+  float pelvicWrap = -0.030 * sq(smoothstepC2(-0.070, -0.248, y));
+  float zCenter    = lumbar + thoracic + sacral + neckShift + pelvicWrap;
+  float qz         = p.z - zCenter;
+
+  float waistCurve = exp(-sq((y - 0.035) / 0.155));
+  float ribFlare   = smoothstepC2(-0.01, 0.24, y);
+  float neckTaper  = smoothstepC2(0.215, 0.405, y);
+
+  float apronT            = smoothstepC2(-0.075, -0.238, y);
+  float curvedApronWidth  = pow(apronT + 1e-5, 0.78);
+  float perinealUnderWrap = sq(smoothstepC2(-0.125, -0.246, y));
+
+  float rx = 0.126 - (0.026 * u_waist) * waistCurve + 0.016 * ribFlare;
+  float proudMonsBowl = 0.016 * exp(-sq((y + 0.125) / 0.098));
+  float rzFront = 0.084 - (0.011 * u_waist) * waistCurve + 0.011 * ribFlare + proudMonsBowl;
+  float rzBack  = 0.082 - (0.014 * u_waist) * waistCurve + 0.009 * ribFlare;
+
+  rx      = mix(rx, 0.018, curvedApronWidth);
+  rzFront = mix(rzFront, 0.044, perinealUnderWrap);
+  rzBack  = mix(rzBack, 0.038, perinealUnderWrap);
+
+  rx      = max(0.017, mix(rx, 0.041, neckTaper));
+  rzFront = max(0.026, mix(rzFront, 0.042, neckTaper));
+  rzBack  = max(0.030, mix(rzBack, 0.045, neckTaper));
+
+  float ribSuper = smoothstepC2(0.02, 0.22, y) * (1.0 - neckTaper);
+  float pExp     = mix(2.00, 2.26, ribSuper);
+  float dCross   = sdAsymTorsoSlice(vec2(p.x, qz), rx, rzFront, rzBack, pExp);
+
+  float dCore = smaxC2(dCross, -0.235 - y, 0.030);
+  dCore = smaxC2(dCore, y - 0.485, 0.026);
+
+  float frontMask = smoothstepC2(-0.085, 0.075, qz);
+  float backMask  = smoothstepC2(0.055, -0.075, qz);
+
+  float abZone           = smoothstepC2(-0.10, -0.02, y);
+  float lineaSemilunaris = abZone * exp(-sq((absX - 0.052) / 0.020)) * exp(-sq((y + 0.020) / 0.080));
+  float lineaAlba        = exp(-sq(p.x / 0.013)) * smoothstepC2(-0.085, -0.020, y) * (1.0 - smoothstepC2(0.08, 0.17, y));
+  float navel = exp(-(sq(p.x / 0.0085) + sq((y + 0.034) / 0.0145)));
+  float notch = exp(-(sq(p.x / 0.014)  + sq((y - 0.312) / 0.012)));
+  dCore += frontMask * (0.0026 * navel + 0.0016 * notch + 0.0018 * lineaSemilunaris + 0.0018 * lineaAlba);
+
+  float spineValley = exp(-sq(p.x / 0.024)) * smoothstepC2(-0.12, -0.02, y) * (1.0 - smoothstepC2(0.20, 0.34, y));
+  dCore += backMask * (0.0038 * spineValley);
+
+  // -----------------------------------------------------------------------
+  // 2. GRACEFUL FEMININE NECK-SHOULDER SLOPE & SEAMLESS UPPER BACK
+  // -----------------------------------------------------------------------
+  float dBackCushion = sdCapsule(sym, vec3(0.052, -0.030, -0.050), vec3(0.084, 0.275, -0.056), 0.024, 0.044);
+  float dLatSweep    = sdCapsule(sym, vec3(0.092,  0.125, -0.050), vec3(0.156, 0.252, -0.022), 0.032, 0.024);
+  float dBackMuscle  = sminC2(dBackCushion, dLatSweep, 0.062);
+
+  float dTrap = sdCapsule(sym, vec3(0.036, 0.352, -0.014), vec3(0.170, 0.292, -0.010), 0.031, 0.031);
+  float dClav = sdCapsule(sym, vec3(0.016, 0.308,  0.051), vec3(0.164, 0.298,  0.006), 0.0095, 0.0085);
+  float dSCM  = sdCapsule(sym, vec3(0.014, 0.312,  0.039), vec3(0.044, 0.476, -0.014), 0.0070, 0.0078);
+  float dUpperGirdle = sminC2(dTrap, dClav, 0.028);
+  dUpperGirdle = sminC2(dUpperGirdle, dSCM, 0.032);
+
+  if (u_cutMode == 0) {
+    vec3 dp = sym - vec3(0.178, 0.266, -0.008);
+    float dc = cos(0.34), ds = sin(0.34);
+    dp.xy = vec2(dc * dp.x - ds * dp.y, ds * dp.x + dc * dp.y);
+    float dDelt = sdEllipsoid(dp, vec3(0.042, 0.058, 0.044));
+
+    vec3 armA = vec3(0.180, 0.260, -0.008);
+    vec3 armB = vec3(0.256, 0.105, -0.014);
+    float dArm = sdCapsule(sym, armA, armB, 0.037, 0.031);
+    dArm = sminC2(dDelt, dArm, 0.036);
+
+    vec3 armDir = normalize(armB - armA);
+    float armEndCut = dot(sym - vec3(0.236, 0.148, -0.012), armDir);
+    dArm = smaxC2(dArm, armEndCut, 0.014);
+    dUpperGirdle = sminC2(dUpperGirdle, dArm, 0.038);
+  }
+
+  float body = sminC2(dCore, dBackMuscle, 0.070);
+  float axillaMask = smoothstepC2(0.18, 0.27, y);
+  body = sminC2(body, dUpperGirdle, mix(0.015, 0.046, axillaMask));
+
+  if (u_cutMode == 0) {
+    float pitDist2 = sq((absX - 0.150) / 0.024) + sq((y - 0.218) / 0.024) + sq((p.z + 0.005) / 0.034);
+    body += 0.0038 * exp(-pitDist2);
+  } else {
+    vec3 sockP = sym - vec3(0.222, 0.218, -0.010);
+    float sc = cos(0.44), ss = sin(0.44);
+    sockP.xy = vec2(sc * sockP.x - ss * sockP.y, ss * sockP.x + sc * sockP.y);
+    float armSocketCut = sdEllipsoid(sockP, vec3(0.080, 0.122, 0.095));
+    body = smaxC2(body, -armSocketCut, 0.024);
+
+    float collarCut = dot(pLocal - vec3(0.0, 0.338, 0.0), normalize(vec3(0.0, 0.97, 0.24)));
+    body = smaxC2(body, collarCut, 0.016);
+  }
+
+  // -----------------------------------------------------------------------
+  // 3. LIFTED, INNER-ROUND BILATERAL BREASTS
+  // -----------------------------------------------------------------------
+  float dBreastR = evalSingleBreast(pLocal,  1.0, u_sag, u_chest);
+  float dBreastL = evalSingleBreast(pLocal, -1.0, u_sag, u_chest);
+  float dBreasts = sminC2(dBreastL, dBreastR, 0.0075);
+
+  float creaseMask     = smoothstepC2(0.122, 0.218, y);
+  float sternumProtect = smoothstepC2(0.004, 0.038, absX);
+  float kBreast        = mix(0.011, 0.054, creaseMask) * mix(0.24, 1.0, sternumProtect);
+  body = sminC2(body, dBreasts, kBreast);
+
+  // -----------------------------------------------------------------------
+  // 4. CURVED INGUINAL LIGAMENT JOIN & Q-ANGLE THIGHS (Lifted Glutes)
+  // -----------------------------------------------------------------------
+  float dGluteR = evalSingleGlute(pLocal,  1.0, u_sag, u_glute);
+  float dGluteL = evalSingleGlute(pLocal, -1.0, u_sag, u_glute);
+  float sacrumRelease = smoothstepC2(-0.155, -0.095, y);
+  float dGlutes = sminC2(dGluteL, dGluteR, mix(0.0042, 0.052, sacrumRelease));
+
+  if (u_cutMode == 0) {
+    float dThighR = evalSingleThigh(pLocal,  1.0);
+    float dThighL = evalSingleThigh(pLocal, -1.0);
+    float dThighs = min(dThighL, dThighR);
+
+    float underFoldY    = smoothstepC2(-0.256, -0.198, y);
+    float backCheekZone = smoothstepC2(0.005, -0.040, p.z) * (1.0 - smoothstepC2(0.088, 0.132, absX));
+    float kGluteThigh   = mix(mix(0.058, 0.0055, backCheekZone), 0.062, underFoldY);
+    float dLowerLimb    = sminC2(dThighs, dGlutes, kGluteThigh);
+
+    float yLigament   = -0.236 + 8.2 * sq(absX);
+    float aboveCrease = smoothstepC2(-0.010, 0.085, y - yLigament);
+    float outerHip    = smoothstepC2(0.088, 0.132, absX);
+    float groinSmooth = 1.0 - (1.0 - aboveCrease) * (1.0 - outerHip);
+    float kFrontGroin = mix(0.012, 0.072, groinSmooth);
+
+    float cleftProtect = mix(smoothstepC2(0.003, 0.028, absX), 1.0, sacrumRelease);
+    float upperSacrum  = smoothstepC2(-0.200, -0.085, y);
+    float kBackGlute   = mix(0.018, 0.062, upperSacrum) * mix(0.15, 1.0, cleftProtect);
+    float kPelvisJoin  = mix(kBackGlute, kFrontGroin, frontMask);
+
+    body = sminC2(body, dLowerLimb, kPelvisJoin);
+
+    float trochanterDimple = exp(-(sq((absX - 0.118) / 0.026) + sq((y + 0.168) / 0.046) + sq((p.z + 0.032) / 0.032)));
+    body += 0.0018 * backMask * trochanterDimple;
+  } else {
+    float cleftProtect   = mix(smoothstepC2(0.003, 0.028, absX), 1.0, sacrumRelease);
+    float gluteUpperMask = smoothstepC2(-0.240, -0.085, y);
+    float kLower = mix(0.018, 0.062, gluteUpperMask) * mix(0.15, 1.0, cleftProtect);
+    body = sminC2(body, dGlutes, kLower);
+  }
+
+  float dimpleDist2 = sq((absX - 0.036) / 0.016) + sq((y + 0.095) / 0.016);
+  body += 0.0011 * backMask * exp(-dimpleDist2);
+
+  // -----------------------------------------------------------------------
+  // 5. SEAMLESS HEAD ATTACHMENT & ARCHITECTURAL END CAPS
+  // -----------------------------------------------------------------------
+  if (u_cutMode == 0) {
+    body = smaxC2(body, y - 0.505, 0.016);
+
+    float dHead = evalHead(pLocal);
+    float kNeckHead = mix(0.032, 0.011, smoothstepC2(-0.025, 0.035, p.z));
+    body = sminC2(body, dHead, kNeckHead);
+
+    body = smaxC2(body, -0.395 - y, 0.012);
+  } else {
+    float thighSeamY = -0.236 + 8.2 * sq(min(absX, 0.115));
+    body = smaxC2(body, thighSeamY - y, 0.014);
+  }
+
+  return body;
+}
+
+// High-precision 4-tap tetrahedral normal for silky facial & body speculars
+vec3 calcNormal(vec3 p) {
+  const float h = 0.00024;
+  const vec2 k = vec2(1.0, -1.0);
+  return normalize(
+    k.xyy * sdTorso(p + k.xyy * h) +
+    k.yyx * sdTorso(p + k.yyx * h) +
+    k.yxy * sdTorso(p + k.yxy * h) +
+    k.xxx * sdTorso(p + k.xxx * h)
+  );
+}
+
+float calcAO(vec3 pos, vec3 nor) {
+  float occ = 0.0, sca = 1.0;
+  for (int i = 0; i < 6; i++) {
+    float h = 0.006 + 0.022 * float(i);
+    float d = sdTorso(pos + h * nor);
+    occ += (h - d) * sca;
+    sca *= 0.72;
+  }
+  return clamp(1.0 - 2.0 * occ, 0.0, 1.0);
+}
+
+float calcSoftShadow(vec3 ro, vec3 rd, float k) {
+  float res = 1.0;
+  float t = 0.014;
+  for (int i = 0; i < 30; i++) {
+    float h = sdTorso(ro + rd * t);
+    if (h < 0.0002) return 0.0;
+    res = min(res, k * h / t);
+    t += clamp(h, 0.008, 0.045);
+    if (t > 0.65) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+vec3 studioEnv(vec3 r) {
+  float topBox   = smoothstep(0.55, 0.92, r.y) * 0.85;
+  float rightBox = smoothstep(0.58, 0.90, dot(r, normalize(vec3(0.75, 0.35, 0.55)))) * 0.65;
+  float leftBox  = smoothstep(0.62, 0.92, dot(r, normalize(vec3(-0.82, 0.20, 0.42)))) * 0.40;
+  float backRim  = smoothstep(0.50, 0.88, -r.z) * smoothstep(-0.2, 0.7, r.y) * 0.45;
+  float horizon  = exp(-abs(r.y) * 5.0) * 0.14;
+  return vec3(0.92, 0.95, 1.0) * (topBox + rightBox + backRim)
+       + vec3(0.80, 0.85, 0.94) * (leftBox + horizon);
+}
+
+vec2 rayBox(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax) {
+  vec3 safeRd = vec3(
+    abs(rd.x) < 1e-6 ? 1e-6 : rd.x,
+    abs(rd.y) < 1e-6 ? 1e-6 : rd.y,
+    abs(rd.z) < 1e-6 ? 1e-6 : rd.z
+  );
+  vec3 invR = 1.0 / safeRd;
+  vec3 t0 = (bmin - ro) * invR;
+  vec3 t1 = (bmax - ro) * invR;
+  vec3 tmin = min(t0, t1);
+  vec3 tmax = max(t0, t1);
+  return vec2(max(max(tmin.x, tmin.y), tmin.z), min(min(tmax.x, tmax.y), tmax.z));
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+
+  float cy = cos(u_rot.x), sy = sin(u_rot.x);
+  float cp = cos(u_rot.y), sp = sin(u_rot.y);
+
+  vec3 target = vec3(0.0, 1.180 + u_panY, 0.0);
+  vec3 camDir = vec3(sy * cp, sp, cy * cp);
+  vec3 fwd = -camDir;
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+
+  vec3 ro, rd;
+  if (u_ortho == 1) {
+    float orthoScale = u_zoom * 0.62;
+    ro = target + camDir * 3.0 + (uv.x * right + uv.y * up) * orthoScale;
+    rd = fwd;
+  } else {
+    ro = target + camDir * u_zoom;
+    rd = normalize(fwd + (uv.x * right + uv.y * up) * 0.60);
+  }
+
+  vec2 bounds = rayBox(ro, rd, vec3(-0.36, 0.72, -0.29), vec3(0.36, 1.84, 0.27));
+  float t = max(0.0, bounds.x);
+  float tMax = min(6.0, bounds.y);
+  bool hit = false;
+
+  if (bounds.y > max(0.0, bounds.x)) {
+    for (int i = 0; i < 300; i++) {
+      vec3 p = ro + rd * t;
+      float d = sdTorso(p);
+      if (d < 0.00016) { hit = true; break; }
+      t += d * 0.38;
+      if (t > tMax) break;
+    }
+  }
+
+  vec3 col = (u_matMode == 2)
+    ? vec3(0.92, 0.92, 0.93)
+    : (u_matMode == 1
+        ? vec3(0.044, 0.041, 0.039) * (1.0 - 0.30 * length(uv))
+        : (u_matMode == 3
+            ? vec3(0.08, 0.09, 0.11)
+            : vec3(0.020, 0.020, 0.024) * (1.0 - 0.35 * length(uv))));
+
+  if (hit) {
+    vec3 p = ro + rd * t;
+    vec3 n = calcNormal(p);
+    vec3 v = -rd;
+    vec3 refl = reflect(-v, n);
+    float ao = calcAO(p, n);
+
+    vec3 keyL  = normalize(vec3(0.36, 0.76, 0.70));
+    vec3 fillL = normalize(vec3(-0.75, 0.14, 0.48));
+    vec3 rimL1 = normalize(vec3(-0.68, 0.32, -0.72));
+    vec3 rimL2 = normalize(vec3(0.68, 0.32, -0.72));
+
+    // Facial surface feature masks for realistic cornea gloss & Portrait Grid mode
+    vec3 hp = vec3(p.x, p.y - 1.155 - 0.516, p.z - 0.008);
+    float axH = abs(hp.x);
+    vec3 epEye = vec3(axH, hp.y, hp.z) - vec3(0.0315, 0.001, 0.0624);
+    float eyeDist = length(epEye);
+    float isEyeball = (u_cutMode == 0)
+      ? (1.0 - smoothstep(0.0137, 0.0143, eyeDist)) * smoothstep(0.004, 0.009, epEye.z)
+      : 0.0;
+
+    float sh = calcSoftShadow(p + n * 0.0018, keyL, 12.0);
+    float diffKey  = max(dot(n, keyL), 0.0) * (0.38 + 0.62 * sh);
+    float diffFill = max(dot(n, fillL), 0.0);
+    float hemi = 0.5 + 0.5 * n.y;
+    float rim = pow(max(dot(n, rimL1), 1e-5), 2.3) + pow(max(dot(n, rimL2), 1e-5), 2.3);
+    float fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.2);
+
+    if (u_matMode == 0) {
+      vec3 hKey = normalize(keyL + v);
+      vec3 hFill = normalize(fillL + v);
+      float specPow = mix(46.0, 140.0, isEyeball);
+      float specTight = pow(max(dot(n, hKey), 1e-5), specPow) * (0.30 + 0.70 * sh);
+      float specSatin = pow(max(dot(n, hKey), 1e-5), 14.0) * 0.22;
+      float specFill  = pow(max(dot(n, hFill), 1e-5), 26.0) * 0.11;
+      vec3 envRefl = studioEnv(refl) * (0.16 + 0.28 * fresnel) * (0.48 + 0.52 * sh);
+
+      vec3 base = mix(vec3(0.46, 0.47, 0.51), vec3(0.56, 0.57, 0.61), isEyeball * 0.5);
+      col = base * (0.15 + 0.08 * hemi + 0.66 * diffKey + 0.26 * diffFill) * ao;
+      col += vec3(0.95, 0.97, 1.00) * (specTight * mix(0.40, 0.85, isEyeball) + specSatin + specFill) * ao;
+      col += envRefl * ao;
+      col += vec3(0.76, 0.81, 0.92) * (fresnel * 0.22 + rim * 0.20) * ao;
+    } else if (u_matMode == 1) {
+      vec3 hKey = normalize(keyL + v);
+      float specSoft = pow(max(dot(n, hKey), 1e-5), mix(18.0, 96.0, isEyeball)) * (0.12 + 0.18 * sh);
+      float wrapKey = max((dot(n, keyL) + 0.42) / 1.42, 0.0) * (0.48 + 0.52 * sh);
+
+      vec3 clay = vec3(0.64, 0.48, 0.40);
+      vec3 sssTint = vec3(0.74, 0.42, 0.32) * pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 2.5) * 0.16;
+      col = clay * (0.18 + 0.09 * hemi + 0.68 * wrapKey + 0.26 * diffFill) * ao;
+      col += vec3(0.96, 0.88, 0.82) * specSoft * mix(1.0, 2.2, isEyeball) * ao + sssTint * ao;
+      col += vec3(0.86, 0.78, 0.72) * rim * 0.14 * ao;
+    } else if (u_matMode == 2) {
+      float yLocal = p.y - 1.155;
+      float polyLineY = -0.236 + 8.2 * sq(min(abs(p.x), 0.115));
+      float isHeadRegion = smoothstepC2(0.32, 0.39, yLocal);
+
+      vec3 bodyCol = vec3(0.69, 0.64, 0.15);
+      if (u_cutMode == 0 && yLocal < polyLineY) {
+        bodyCol = (p.x >= 0.0) ? vec3(0.16, 0.58, 0.28) : vec3(0.18, 0.42, 0.72);
+      }
+
+      // Warm realistic skin tone with subtle brows, sage-green iris & soft dusty-rose lips
+      vec3 skinCol = vec3(0.76, 0.57, 0.45);
+      if (isHeadRegion > 0.01 && u_cutMode == 0) {
+        float lipX = clamp(axH / 0.0252, 0.0, 1.0);
+        float lipUp = -0.0564 + 0.0020 * exp(-sq((axH - 0.0072) / 0.0054)) - 0.0110 * lipX * lipX;
+        float lipDn = -0.0794 + 0.0108 * lipX * lipX;
+        float lipMask = smoothstep(lipDn - 0.0016, lipDn + 0.0016, hp.y)
+                      * (1.0 - smoothstep(lipUp - 0.0016, lipUp + 0.0016, hp.y))
+                      * (1.0 - smoothstep(0.0218, 0.0258, axH))
+                      * smoothstep(0.068, 0.079, hp.z);
+        skinCol = mix(skinCol, vec3(0.68, 0.37, 0.36), lipMask * 0.72);
+
+        // Soft, fuller light-brown arched brows matching reference
+        float browArchY = 0.0185 + 0.0054 * exp(-sq((axH - 0.036) / 0.014)) - 0.0048 * sq((axH - 0.027) / 0.028);
+        float browThick = mix(0.0042, 0.0016, smoothstep(0.028, 0.052, axH));
+        float browMask = exp(-sq((hp.y - browArchY) / browThick))
+                       * smoothstep(0.011, 0.016, axH)
+                       * (1.0 - smoothstep(0.045, 0.054, axH))
+                       * smoothstep(0.060, 0.072, hp.z);
+        skinCol = mix(skinCol, vec3(0.24, 0.16, 0.11), browMask * 0.76);
+
+        // Subtle dark lash-line framing around the almond upper lid
+        float ecL = cos(-0.110), esL = sin(-0.110);
+        vec2 epLash = vec2(ecL * epEye.x - esL * epEye.y, esL * epEye.x + ecL * epEye.y);
+        float nxL = epLash.x / 0.0148;
+        float lashLine = exp(-sq((epLash.y - (0.0066 * (1.0 - nxL * nxL) + 0.0009 * clamp(nxL, -1.0, 1.0))) / 0.0016))
+                       * (1.0 - smoothstep(0.0138, 0.0160, abs(epLash.x)))
+                       * smoothstep(0.005, 0.011, epEye.z) * (1.0 - isEyeball);
+        skinCol = mix(skinCol, vec3(0.10, 0.07, 0.06), lashLine * 0.72);
+
+        if (isEyeball > 0.01) {
+          float irisR = length(epEye.xy);
+          vec3 eyeCol = vec3(0.86, 0.85, 0.83);
+          float irisMask = 1.0 - smoothstep(0.0058, 0.0065, irisR);
+          float limbal = smoothstep(0.0046, 0.0059, irisR) * irisMask;
+          float pupilMask = 1.0 - smoothstep(0.0021, 0.0026, irisR);
+          vec3 irisCol = mix(vec3(0.42, 0.36, 0.22), vec3(0.28, 0.38, 0.31), smoothstep(0.0024, 0.0048, irisR));
+          irisCol = mix(irisCol, vec3(0.10, 0.14, 0.12), limbal * 0.78);
+          eyeCol = mix(eyeCol, irisCol, irisMask);
+          eyeCol = mix(eyeCol, vec3(0.02, 0.02, 0.02), pupilMask);
+          skinCol = mix(skinCol, eyeCol, isEyeball);
+        }
+      }
+
+      vec3 polyCol = mix(bodyCol, skinCol, isHeadRegion);
+
+      // Fine anatomical quad wireframe grid (denser on head, excluded from eyeballs)
+      float theta = atan(p.x, p.z) * mix(28.0, 34.0, isHeadRegion) / 3.14159265;
+      float vCoord = p.y * mix(72.0, 145.0, isHeadRegion);
+      vec2 grid = abs(fract(vec2(theta, vCoord) - 0.5) - 0.5) / max(fwidth(vec2(theta, vCoord)), vec2(0.001));
+      float line = (1.0 - min(min(grid.x, grid.y), 1.0)) * (1.0 - isEyeball);
+
+      vec3 base = mix(polyCol, polyCol * 0.42, line * mix(0.50, 0.36, isHeadRegion));
+      vec3 hKey = normalize(keyL + v);
+      float spec = pow(max(dot(n, hKey), 1e-5), mix(22.0, 160.0, isEyeball)) * mix(0.10, 0.85, isEyeball);
+      float wrapKey = max((dot(n, keyL) + 0.45) / 1.45, 0.0) * (0.55 + 0.45 * sh);
+      col = base * (0.34 + 0.54 * wrapKey + 0.24 * diffFill) * ao + spec;
+    } else {
+      float band = sin(refl.y * 44.0 + refl.x * 10.0);
+      float stripe = smoothstep(-0.12, 0.12, band);
+      vec3 zebra = mix(vec3(0.07, 0.09, 0.12), vec3(0.92, 0.95, 1.0), stripe);
+      col = zebra * (0.55 + 0.45 * ao) * (0.75 + 0.25 * diffKey);
+    }
+  }
+
+  col = pow(max(col, vec3(1e-6)), vec3(0.4545));
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// --- WEBGL2 INITIALIZATION & ERROR DISPLAY ---
+function showError(msg) {
+  const errBox = document.createElement('div');
+  errBox.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;background:#3b1219;color:#ffb4b4;padding:12px 16px;border-radius:8px;border:1px solid #7f1d1d;font-size:13px;z-index:999;white-space:pre-wrap;';
+  errBox.textContent = msg;
+  document.body.appendChild(errBox);
+}
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw new Error('Shader compile error:\n' + info);
+  }
+  return s;
+}
+
+let uniforms = {};
+
+function initGL() {
+  if (!gl) {
+    showError('WebGL2 is not supported in this browser.');
+    return false;
+  }
+  try {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error('Program link error:\n' + gl.getProgramInfoLog(prog));
+    }
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+
+    const loc = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    uniforms = {
+      res:   gl.getUniformLocation(prog, 'u_res'),
+      rot:   gl.getUniformLocation(prog, 'u_rot'),
+      zoom:  gl.getUniformLocation(prog, 'u_zoom'),
+      panY:  gl.getUniformLocation(prog, 'u_panY'),
+      ortho: gl.getUniformLocation(prog, 'u_ortho'),
+      mat:   gl.getUniformLocation(prog, 'u_matMode'),
+      cut:   gl.getUniformLocation(prog, 'u_cutMode'),
+      waist: gl.getUniformLocation(prog, 'u_waist'),
+      chest: gl.getUniformLocation(prog, 'u_chest'),
+      sag:   gl.getUniformLocation(prog, 'u_sag'),
+      glute: gl.getUniformLocation(prog, 'u_glute')
+    };
+    return true;
+  } catch (err) {
+    showError(err.message);
+    return false;
+  }
+}
+
+// --- CAMERA STATE & CONTROLS ---
+let rot = [0.28, 0.02];
+let zoom = 0.44;
+let panY = 0.47;
+let targetRot = [0.28, 0.02];
+let targetZoom = 0.44;
+let targetPanY = 0.47;
+let ortho = 0;
+let matMode = 0;
+let cutMode = 0;
+
+const sculptParams = { waist: 1.0, chest: 1.0, sag: 0.24, glute: 1.0 };
+
+function bindSlider(id, key) {
+  const el = document.getElementById('sl-' + id);
+  const out = document.getElementById('val-' + id);
+  if (!el || !out) return;
+  el.addEventListener('input', () => {
+    sculptParams[key] = parseFloat(el.value);
+    out.textContent = sculptParams[key].toFixed(2);
+  });
+}
+
+bindSlider('waist', 'waist');
+bindSlider('chest', 'chest');
+bindSlider('sag', 'sag');
+bindSlider('glute', 'glute');
+
+window.toggleTune = () => {
+  const panel = document.getElementById('tune-panel');
+  const btn = document.getElementById('btn-tune');
+  const open = panel.classList.toggle('open');
+  btn.classList.toggle('active', open);
+};
+
+window.resetTune = () => {
+  const defaults = { waist: 1.0, chest: 1.0, sag: 0.24, glute: 1.0 };
+  for (const [k, v] of Object.entries(defaults)) {
+    sculptParams[k] = v;
+    const el = document.getElementById('sl-' + k);
+    const out = document.getElementById('val-' + k);
+    if (el) el.value = v;
+    if (out) out.textContent = v.toFixed(2);
+  }
+};
+
+let drag = false, lx = 0, ly = 0, lastPinch = 0;
+
+window.setView = (rx, ry, isOrtho, btn) => {
+  targetRot = [rx, ry];
+  ortho = isOrtho;
+  document.querySelectorAll('#ui button:not(#btn-mat):not(#btn-cut):not(#btn-tune):not(.focus-btn)').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+};
+
+window.setFocus = (yOff, zDist, optRotX, btn) => {
+  targetPanY = yOff;
+  targetZoom = zDist;
+  if (optRotX !== null) {
+    targetRot = [optRotX, 0.02];
+    ortho = 0;
+    document.querySelectorAll('#ui button:not(#btn-mat):not(#btn-cut):not(#btn-tune):not(.focus-btn)').forEach(b => b.classList.remove('active'));
+    document.getElementById('btn-persp').classList.add('active');
+  }
+  document.querySelectorAll('.focus-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+};
+
+window.toggleCut = () => {
+  cutMode = 1 - cutMode;
+  const b = document.getElementById('btn-cut');
+  b.textContent = cutMode === 0 ? 'Ends: Full Head/Limbs' : 'Ends: Polygroup Cut';
+  b.classList.toggle('active', cutMode === 1);
+};
+
+window.toggleMat = () => {
+  matMode = (matMode + 1) % 4;
+  const labels = ['Mode: Silver Sculpt', 'Mode: Warm Clay', 'Mode: Portrait Grid', 'Mode: Zebra Curvature'];
+  const b = document.getElementById('btn-mat');
+  b.textContent = labels[matMode];
+  b.classList.toggle('active', matMode !== 0);
+};
+
+// Mouse controls
+canvas.addEventListener('mousedown', e => { drag = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('mouseup', () => { drag = false; });
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  if (e.shiftKey) {
+    targetPanY = Math.max(-0.35, Math.min(0.62, targetPanY + (e.clientY - ly) * 0.0015));
+    panY = targetPanY;
+  } else {
+    targetRot[0] -= (e.clientX - lx) * 0.008;
+    targetRot[1] = Math.max(-1.4, Math.min(1.4, targetRot[1] + (e.clientY - ly) * 0.008));
+    rot[0] = targetRot[0];
+    rot[1] = targetRot[1];
+  }
+  lx = e.clientX;
+  ly = e.clientY;
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  targetZoom = Math.max(0.24, Math.min(2.8, targetZoom + e.deltaY * 0.001));
+}, { passive: false });
+
+// Touch controls
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    drag = true;
+    lx = e.touches[0].clientX;
+    ly = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    drag = false;
+    lastPinch = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length === 1 && drag) {
+    targetRot[0] -= (e.touches[0].clientX - lx) * 0.008;
+    targetRot[1] = Math.max(-1.4, Math.min(1.4, targetRot[1] + (e.touches[0].clientY - ly) * 0.008));
+    rot[0] = targetRot[0];
+    rot[1] = targetRot[1];
+    lx = e.touches[0].clientX;
+    ly = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    const dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    if (lastPinch > 0) {
+      targetZoom = Math.max(0.24, Math.min(2.8, targetZoom * (lastPinch / dist)));
+      zoom = targetZoom;
+    }
+    lastPinch = dist;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { drag = false; lastPinch = 0; });
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(window.innerWidth * dpr);
+  const h = Math.floor(window.innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+}
+
+window.addEventListener('resize', resize);
+
+function loop() {
+  resize();
+  rot[0] += (targetRot[0] - rot[0]) * 0.14;
+  rot[1] += (targetRot[1] - rot[1]) * 0.14;
+  zoom   += (targetZoom - zoom) * 0.14;
+  panY   += (targetPanY - panY) * 0.14;
+
+  gl.uniform2f(uniforms.res, canvas.width, canvas.height);
+  gl.uniform2f(uniforms.rot, rot[0], rot[1]);
+  gl.uniform1f(uniforms.zoom, zoom);
+  gl.uniform1f(uniforms.panY, panY);
+  gl.uniform1i(uniforms.ortho, ortho);
+  gl.uniform1i(uniforms.mat, matMode);
+  gl.uniform1i(uniforms.cut, cutMode);
+  gl.uniform1f(uniforms.waist, sculptParams.waist);
+  gl.uniform1f(uniforms.chest, sculptParams.chest);
+  gl.uniform1f(uniforms.sag, sculptParams.sag);
+  gl.uniform1f(uniforms.glute, sculptParams.glute);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  requestAnimationFrame(loop);
+}
+
+window.onload = () => {
+  if (initGL()) {
+    loop();
+  }
+};
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StatusEffect } from '../../types/rpg';
-import { Heart, Zap, Shield, Flame, Biohazard, Activity } from 'lucide-react';
+import { Heart, Zap } from 'lucide-react';
 
 interface CombatEntityCardProps {
   name: string;
@@ -42,14 +42,14 @@ export const CombatEntityCard: React.FC<CombatEntityCardProps> = ({
 
   return (
     <div
-      className={`bg-[#18202d] rounded-2xl border border-[#2b374a] p-5 shadow-xl transition-all duration-200 relative overflow-hidden ${
+      className={`panel-gradient rounded-2xl border border-[#323840] p-5 shadow-xl transition-all duration-200 relative overflow-hidden ${
         isHit ? 'ring-2 ring-rose-500 scale-[0.98] bg-rose-950/20' : ''
       }`}
     >
       {/* Header Info */}
       <div className="flex items-center gap-3.5 mb-4">
         <div
-          className={`w-16 h-16 rounded-2xl bg-[#141a24] border-2 border-cyan-500/40 flex items-center justify-center text-3xl shadow-lg transition-transform ${
+          className={`w-16 h-16 rounded-2xl bg-[#141619] border-2 border-[#B29670] flex items-center justify-center text-3xl shadow-lg transition-transform ${
             isAttacking ? 'scale-110' : ''
           }`}
         >
@@ -58,27 +58,27 @@ export const CombatEntityCard: React.FC<CombatEntityCardProps> = ({
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="text-base font-bold text-white font-rpg truncate">{name}</h3>
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#24334a] text-cyan-300 shrink-0">
+            <h3 className="text-base font-bold text-[#E0DED9] font-serif truncate">{name}</h3>
+            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#1d2126] text-[#B29670] border border-[#323840] shrink-0">
               Lv. {level}
             </span>
           </div>
-          <p className="text-xs text-slate-400 font-mono truncate">{subtitle}</p>
+          <p className="text-xs text-[#969BA1] font-mono truncate">{subtitle}</p>
         </div>
       </div>
 
       {/* HP Bar */}
       <div className="space-y-1 mb-3">
         <div className="flex items-center justify-between text-xs font-mono">
-          <span className="text-slate-300 font-bold flex items-center gap-1">
+          <span className="text-[#E0DED9] font-bold flex items-center gap-1">
             <Heart className="w-3.5 h-3.5 text-rose-400" />
             <span>HP</span>
           </span>
-          <span className="text-slate-200">
+          <span className="text-[#E0DED9]">
             {currentHp} / {maxHp} ({hpPercent}%)
           </span>
         </div>
-        <div className="w-full bg-[#12161f] h-3 rounded-full overflow-hidden border border-slate-800">
+        <div className="w-full bg-[#0d0e11] h-3 rounded-full overflow-hidden border border-[#323840]">
           <div
             className={`h-full bg-gradient-to-r ${hpBarColor} rounded-full transition-all duration-300`}
             style={{ width: `${hpPercent}%` }}
@@ -89,15 +89,15 @@ export const CombatEntityCard: React.FC<CombatEntityCardProps> = ({
       {/* MP Bar */}
       <div className="space-y-1 mb-4">
         <div className="flex items-center justify-between text-xs font-mono">
-          <span className="text-slate-300 font-bold flex items-center gap-1">
+          <span className="text-[#E0DED9] font-bold flex items-center gap-1">
             <Zap className="w-3.5 h-3.5 text-sky-400" />
             <span>MP</span>
           </span>
-          <span className="text-slate-200">
+          <span className="text-[#E0DED9]">
             {currentMp} / {maxMp}
           </span>
         </div>
-        <div className="w-full bg-[#12161f] h-2 rounded-full overflow-hidden border border-slate-800">
+        <div className="w-full bg-[#0d0e11] h-2 rounded-full overflow-hidden border border-[#323840]">
           <div
             className="h-full bg-gradient-to-r from-sky-500 to-blue-600 rounded-full transition-all duration-300"
             style={{ width: `${mpPercent}%` }}
@@ -106,10 +106,10 @@ export const CombatEntityCard: React.FC<CombatEntityCardProps> = ({
       </div>
 
       {/* Stats Summary & Status Effects */}
-      <div className="flex items-center justify-between pt-3 border-t border-[#2b374a] text-xs font-mono">
+      <div className="flex items-center justify-between pt-3 border-t border-[#323840] text-xs font-mono">
         <div className="flex items-center gap-3">
-          <span className="text-amber-400">ATK: {physicalAttack}</span>
-          <span className="text-blue-400">DEF: {defense}</span>
+          <span className="text-amber-300">ATK: {physicalAttack}</span>
+          <span className="text-blue-300">DEF: {defense}</span>
         </div>
 
         {/* Status Badges */}

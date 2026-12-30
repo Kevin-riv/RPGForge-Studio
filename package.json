@@ -7,15 +7,20 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc && vite build",
     "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "benchmark:m2": "tsx scripts/benchmarkBody.ts",
+    "qa:capture": "tsx scripts/qaCapture.ts",
     "preview": "vite preview --port 3000"
   },
   "dependencies": {
+    "@types/three": "^0.188.0",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tailwind-merge": "^3.0.2"
+    "tailwind-merge": "^3.0.2",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",

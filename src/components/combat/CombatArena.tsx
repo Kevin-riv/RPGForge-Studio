@@ -25,7 +25,6 @@ import {
   RefreshCw,
   Trophy,
   Skull,
-  Coins,
   ChevronDown,
 } from 'lucide-react';
 
@@ -52,25 +51,22 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     state.skillNodes
   );
 
-  // Unlocked active skills
   const activeSkills = state.skillNodes.filter(
     (s) => s.type === 'active' && s.currentRank > 0
   );
 
-  // Consumables in inventory
   const consumableItems = state.inventory.filter((i) => i.type === 'consumable');
 
   const startNewEncounter = (enemy: Enemy) => {
     setCombatState(initializeCombat(state, enemy));
   };
 
-  // Turn management: execute enemy turn after player action if fight ongoing
   const processEnemyResponse = (currentCombat: CombatState) => {
     if (currentCombat.result !== 'ongoing' || !currentCombat.selectedEnemy) return;
 
     setIsEnemyThinking(true);
     setTimeout(() => {
-      const { nextState, isDefeat } = executeEnemyTurn(currentCombat, state);
+      const { nextState } = executeEnemyTurn(currentCombat, state);
       setCombatState(nextState);
       setIsEnemyThinking(false);
     }, 600);
@@ -95,7 +91,6 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
     const { nextState, isVictory, error } = executePlayerSkill(combatState, state, skill);
     if (error) {
-      // flash or log error
       return;
     }
 
@@ -121,7 +116,6 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       nextPlayerMp = Math.min(derivedStats.maxMp, nextPlayerMp + item.consumableAction.restoreMp);
     }
 
-    // decrement inventory item
     onUpdateState((prev) => {
       let nextInv = [...prev.inventory];
       const idx = nextInv.findIndex((i) => i.id === item.id);
@@ -226,20 +220,20 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   return (
     <div className="space-y-6">
       {/* Arena Header & Enemy Switcher */}
-      <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-4 shadow-lg flex flex-wrap items-center justify-between gap-4">
+      <div className="panel-gradient rounded-2xl border border-[#323840] p-4 shadow-xl flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            <Swords className="w-4 h-4 text-rose-400" />
+          <h3 className="text-base font-bold text-[#E0DED9] flex items-center gap-2">
+            <Swords className="w-4 h-4 text-[#B29670]" />
             <span>Tactical Battle Simulator</span>
           </h3>
-          <p className="text-xs text-slate-400 font-mono">
+          <p className="text-xs text-[#969BA1] font-mono">
             Test character progression, active skills, and item synergy in real combat
           </p>
         </div>
 
         {/* Enemy Selector */}
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-400 font-mono">Select Opponent:</span>
+          <span className="text-xs text-[#969BA1] font-mono">Select Opponent:</span>
           <select
             value={selectedEnemyIndex}
             onChange={(e) => {
@@ -247,7 +241,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               setSelectedEnemyIndex(idx);
               startNewEncounter(DEFAULT_ENEMIES[idx]);
             }}
-            className="bg-[#12161f] text-xs font-mono text-cyan-300 font-semibold px-3 py-1.5 rounded-lg border border-[#2e3b50] focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="bg-[#0d0e11] text-xs font-mono text-[#D4B68C] font-semibold px-3 py-1.5 rounded-lg border border-[#323840] focus:outline-none focus:ring-1 focus:ring-[#B29670]"
           >
             {DEFAULT_ENEMIES.map((enemy, idx) => (
               <option key={enemy.id} value={idx}>
@@ -258,7 +252,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
           <button
             onClick={() => startNewEncounter(DEFAULT_ENEMIES[selectedEnemyIndex])}
-            className="p-1.5 bg-[#212c3d] hover:bg-[#2b3a50] text-slate-300 hover:text-white rounded-lg border border-[#374760] transition"
+            className="p-1.5 bg-[#1d2126] hover:bg-[#26292d] text-[#969BA1] hover:text-[#E0DED9] rounded-lg border border-[#323840] transition"
             title="Restart Encounter"
           >
             <RefreshCw className="w-4 h-4" />
@@ -310,10 +304,10 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       </div>
 
       {/* Combat Controls & Action Bar */}
-      <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-4 shadow-lg">
+      <div className="panel-gradient rounded-2xl border border-[#323840] p-4 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-slate-400">
+            <span className="text-xs font-mono text-[#969BA1]">
               Turn {combatState.turn}:
             </span>
             {isEnemyThinking ? (
@@ -331,7 +325,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                 Defeat!
               </span>
             ) : (
-              <span className="text-xs font-mono text-cyan-300 font-semibold">
+              <span className="text-xs font-mono text-[#B29670] font-semibold">
                 Player Turn — Choose Action
               </span>
             )}
@@ -343,9 +337,9 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             <button
               onClick={handlePlayerAttack}
               disabled={isEnemyThinking || combatState.result !== 'ongoing'}
-              className="flex items-center gap-1.5 text-xs font-semibold bg-[#2a374c] hover:bg-[#35455e] disabled:opacity-40 text-slate-200 px-3.5 py-2 rounded-xl border border-[#3e4f6d] transition shadow-sm"
+              className="flex items-center gap-1.5 text-xs font-semibold bg-[#1d2126] hover:bg-[#26292d] disabled:opacity-40 text-[#E0DED9] px-3.5 py-2 rounded-xl border border-[#323840] transition shadow-sm"
             >
-              <Swords className="w-4 h-4 text-amber-400" />
+              <Swords className="w-4 h-4 text-[#B29670]" />
               <span>Basic Strike</span>
             </button>
 
@@ -354,16 +348,16 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               <button
                 onClick={() => setShowSkillDropdown(!showSkillDropdown)}
                 disabled={isEnemyThinking || combatState.result !== 'ongoing' || activeSkills.length === 0}
-                className="flex items-center gap-1.5 text-xs font-semibold bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 text-white px-3.5 py-2 rounded-xl transition shadow border border-cyan-400/40"
+                className="flex items-center gap-1.5 text-xs font-semibold bg-[#26292d] hover:bg-[#323840] disabled:opacity-40 text-[#E0DED9] px-3.5 py-2 rounded-xl transition shadow border border-[#B29670]/60"
               >
-                <Zap className="w-4 h-4 text-cyan-200" />
+                <Zap className="w-4 h-4 text-[#B29670]" />
                 <span>Cast Skill ({activeSkills.length})</span>
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
 
               {showSkillDropdown && (
-                <div className="absolute bottom-full right-0 mb-2 w-72 bg-[#1b2331] border border-[#37455d] rounded-xl shadow-2xl z-50 p-2 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 px-2 py-1">
+                <div className="absolute bottom-full right-0 mb-2 w-72 panel-gradient border border-[#323840] rounded-xl shadow-2xl z-50 p-2 space-y-1">
+                  <div className="text-[11px] font-mono text-[#969BA1] px-2 py-1">
                     Select Active Skill to Cast:
                   </div>
                   {activeSkills.map((skill) => {
@@ -375,17 +369,17 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                         onClick={() => handlePlayerSkill(skill)}
                         className={`w-full text-left p-2 rounded-lg text-xs transition flex flex-col ${
                           canAfford
-                            ? 'hover:bg-[#253246] text-slate-200'
-                            : 'opacity-40 text-slate-500'
+                            ? 'hover:bg-[#1d2126] text-[#E0DED9]'
+                            : 'opacity-40 text-[#969BA1]'
                         }`}
                       >
                         <div className="flex items-center justify-between font-bold">
-                          <span className="text-cyan-300">{skill.name}</span>
+                          <span className="text-[#B29670]">{skill.name}</span>
                           <span className="font-mono text-[10px] text-sky-400">
                             {skill.manaCost} MP
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">
+                        <span className="text-[10px] text-[#969BA1] line-clamp-1 mt-0.5">
                           {skill.description}
                         </span>
                       </button>
@@ -400,7 +394,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               <button
                 onClick={() => setShowItemDropdown(!showItemDropdown)}
                 disabled={isEnemyThinking || combatState.result !== 'ongoing' || consumableItems.length === 0}
-                className="flex items-center gap-1.5 text-xs font-semibold bg-[#212c3d] hover:bg-[#2b3a50] disabled:opacity-40 text-slate-200 px-3.5 py-2 rounded-xl border border-[#3b4b66] transition shadow-sm"
+                className="flex items-center gap-1.5 text-xs font-semibold bg-[#1d2126] hover:bg-[#26292d] disabled:opacity-40 text-[#E0DED9] px-3.5 py-2 rounded-xl border border-[#323840] transition shadow-sm"
               >
                 <Sparkles className="w-4 h-4 text-emerald-400" />
                 <span>Use Item ({consumableItems.length})</span>
@@ -408,18 +402,18 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               </button>
 
               {showItemDropdown && (
-                <div className="absolute bottom-full right-0 mb-2 w-64 bg-[#1b2331] border border-[#37455d] rounded-xl shadow-2xl z-50 p-2 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 px-2 py-1">
+                <div className="absolute bottom-full right-0 mb-2 w-64 panel-gradient border border-[#323840] rounded-xl shadow-2xl z-50 p-2 space-y-1">
+                  <div className="text-[11px] font-mono text-[#969BA1] px-2 py-1">
                     Select Consumable:
                   </div>
                   {consumableItems.map((item) => (
                     <button
                       key={item.id}
                       onClick={() => handleUseItemInCombat(item)}
-                      className="w-full text-left p-2 rounded-lg text-xs hover:bg-[#253246] text-slate-200 transition flex items-center justify-between"
+                      className="w-full text-left p-2 rounded-lg text-xs hover:bg-[#1d2126] text-[#E0DED9] transition flex items-center justify-between"
                     >
                       <div>
-                        <span className="font-bold text-slate-200">{item.name}</span>
+                        <span className="font-bold text-[#E0DED9]">{item.name}</span>
                         {item.consumableAction?.healHp && (
                           <span className="text-[10px] text-emerald-400 block font-mono">
                             Heal +{item.consumableAction.healHp} HP
@@ -432,7 +426,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
                         )}
                       </div>
                       {item.quantity && item.quantity > 1 && (
-                        <span className="text-[10px] font-mono bg-slate-800 px-1.5 py-0.5 rounded text-slate-400">
+                        <span className="text-[10px] font-mono bg-[#141619] px-1.5 py-0.5 rounded text-[#969BA1] border border-[#323840]">
                           x{item.quantity}
                         </span>
                       )}
@@ -446,7 +440,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
             <button
               onClick={handlePlayerDefend}
               disabled={isEnemyThinking || combatState.result !== 'ongoing'}
-              className="flex items-center gap-1.5 text-xs font-semibold bg-[#212c3d] hover:bg-[#2b3a50] disabled:opacity-40 text-slate-200 px-3.5 py-2 rounded-xl border border-[#3b4b66] transition shadow-sm"
+              className="flex items-center gap-1.5 text-xs font-semibold bg-[#1d2126] hover:bg-[#26292d] disabled:opacity-40 text-[#E0DED9] px-3.5 py-2 rounded-xl border border-[#323840] transition shadow-sm"
             >
               <Shield className="w-4 h-4 text-blue-400" />
               <span>Guard (+MP)</span>

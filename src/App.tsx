@@ -12,6 +12,7 @@ import { ItemForgeModal } from './components/forge/ItemForgeModal';
 import { GodotExporterView } from './components/exporter/GodotExporterView';
 import { PresetManagerModal } from './components/exporter/PresetManagerModal';
 import { FoundryView } from './components/foundry/FoundryView';
+import { SkinStudioView } from './components/foundry/SkinStudioView';
 import { SandboxView } from './components/sandbox/SandboxView';
 import { ResourcesView } from './components/resources/ResourcesView';
 
@@ -93,6 +94,8 @@ export function App() {
       {/* Primary Tab Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {state.activeTab === 'foundry' && <FoundryView />}
+
+        {state.activeTab === 'skin-studio' && <SkinStudioView />}
 
         {state.activeTab === 'character' && (
           <CharacterSheet state={state} onUpdateState={setState} />

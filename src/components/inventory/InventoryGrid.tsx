@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Item, ItemRarity, ItemType } from '../../types/rpg';
 import { getRarityBorderColor, ItemTooltip } from './ItemTooltip';
-import { Search, Filter, Coins, Check, Trash2, Sparkles } from 'lucide-react';
+import { Search, Coins, Sparkles } from 'lucide-react';
 
 interface InventoryGridProps {
   inventory: Item[];
@@ -57,24 +57,24 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
     });
 
   return (
-    <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-5 shadow-lg flex flex-col justify-between">
+    <div className="panel-gradient rounded-2xl border border-[#323840] p-5 shadow-xl flex flex-col justify-between">
       {/* Header & Controls */}
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[#2b374a]">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[#323840]">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-bold text-[#E0DED9] flex items-center gap-2">
               <span>Inventory Bag</span>
             </h3>
-            <p className="text-xs text-slate-400 font-mono">
+            <p className="text-xs text-[#969BA1] font-mono">
               Slots occupied: {inventory.length} / 32
             </p>
           </div>
 
           <button
             onClick={onOpenForge}
-            className="flex items-center gap-1.5 text-xs font-semibold bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white px-3 py-1.5 rounded-lg shadow transition"
+            className="flex items-center gap-1.5 text-xs font-semibold bg-[#26292d] hover:bg-[#323840] text-[#E0DED9] px-3.5 py-1.5 rounded-lg shadow transition border border-[#B29670]/50"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5 text-[#B29670]" />
             <span>Forge Custom Item</span>
           </button>
         </div>
@@ -82,13 +82,13 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
         {/* Filter and Search Bar */}
         <div className="flex flex-wrap items-center gap-2 mb-4">
           <div className="relative flex-1 min-w-[160px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-[#969BA1] absolute left-2.5 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search items..."
-              className="w-full bg-[#12161f] text-xs text-white pl-8 pr-3 py-1.5 rounded-lg border border-[#2b374a] focus:outline-none focus:ring-1 focus:ring-cyan-500 font-mono"
+              className="w-full bg-[#0d0e11] text-xs text-[#E0DED9] pl-8 pr-3 py-1.5 rounded-lg border border-[#323840] focus:outline-none focus:ring-1 focus:ring-[#B29670] font-mono"
             />
           </div>
 
@@ -100,8 +100,8 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
                   onClick={() => setFilterType(type)}
                   className={`text-[11px] font-mono px-2.5 py-1 rounded-md capitalize transition ${
                     filterType === type
-                      ? 'bg-cyan-900/60 text-cyan-300 font-bold border border-cyan-600/40'
-                      : 'text-slate-400 hover:text-slate-200 bg-[#212c3d]'
+                      ? 'bg-[#1d2126] text-[#B29670] font-bold border border-[#B29670]'
+                      : 'text-[#969BA1] hover:text-[#E0DED9] bg-[#141619]'
                   }`}
                 >
                   {type}
@@ -113,7 +113,7 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
 
         {/* Item Grid */}
         {filteredItems.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-xs font-mono border-2 border-dashed border-[#242e3d] rounded-xl my-4">
+          <div className="p-8 text-center text-[#969BA1] text-xs font-mono border-2 border-dashed border-[#323840] rounded-xl my-4">
             No items matching your filter in inventory
           </div>
         ) : (
@@ -131,37 +131,37 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
                     setHoveredItem({ item, x: rect.left - 280, y: rect.top });
                   }}
                   onMouseLeave={() => setHoveredItem(null)}
-                  className={`p-3 rounded-xl bg-[#1d2636] border-2 ${getRarityBorderColor(
+                  className={`p-3 rounded-xl bg-[#141619] border-2 ${getRarityBorderColor(
                     item.rarity
-                  )} flex flex-col justify-between hover:scale-[1.01] hover:bg-[#253246] transition-all`}
+                  )} flex flex-col justify-between hover:scale-[1.01] hover:bg-[#1d2126] transition-all`}
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-[#141a24] flex items-center justify-center text-lg">
+                      <div className="w-8 h-8 rounded-lg bg-[#0d0e11] flex items-center justify-center text-lg">
                         {item.type === 'weapon' && '⚔️'}
                         {item.type === 'armor' && '🛡️'}
                         {item.type === 'accessory' && '💍'}
                         {item.type === 'consumable' && '🧪'}
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-slate-200 line-clamp-1">
+                        <h4 className="text-xs font-bold text-[#E0DED9] line-clamp-1">
                           {item.name}
                         </h4>
-                        <span className="text-[10px] font-mono text-slate-400 capitalize">
+                        <span className="text-[10px] font-mono text-[#969BA1] capitalize">
                           {item.rarity} {item.slot || item.type}
                         </span>
                       </div>
                     </div>
 
                     {item.quantity && item.quantity > 1 && (
-                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#2b374a] text-slate-200">
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#1d2126] text-[#E0DED9] border border-[#323840]">
                         x{item.quantity}
                       </span>
                     )}
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2b374a]/60">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#323840]">
                     <span className="text-[10px] font-mono text-amber-300 flex items-center gap-0.5">
                       <Coins className="w-2.5 h-2.5 text-amber-400" />
                       {item.value}g
@@ -172,7 +172,7 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
                         <button
                           onClick={() => onEquipItem(item)}
                           disabled={!canEquip}
-                          className="text-[10px] font-semibold bg-[#3272a0] hover:bg-[#478cbf] disabled:opacity-40 disabled:hover:bg-[#3272a0] text-white px-2 py-0.5 rounded transition font-mono"
+                          className="text-[10px] font-semibold bg-[#26292d] hover:bg-[#323840] disabled:opacity-40 text-[#E0DED9] px-2 py-0.5 rounded transition font-mono border border-[#B29670]/50"
                         >
                           Equip
                         </button>
@@ -181,7 +181,7 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
                       {isConsumable && (
                         <button
                           onClick={() => onUseItem(item)}
-                          className="text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 rounded transition font-mono"
+                          className="text-[10px] font-semibold bg-emerald-700 hover:bg-emerald-600 text-white px-2 py-0.5 rounded transition font-mono"
                         >
                           Use
                         </button>
@@ -189,7 +189,7 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
 
                       <button
                         onClick={() => onSellItem(item)}
-                        className="text-[10px] text-slate-400 hover:text-amber-300 hover:bg-[#2b374a] p-1 rounded transition"
+                        className="text-[10px] text-[#969BA1] hover:text-amber-300 hover:bg-[#1d2126] p-1 rounded transition"
                         title={`Sell for ${item.value} gold`}
                       >
                         Sell

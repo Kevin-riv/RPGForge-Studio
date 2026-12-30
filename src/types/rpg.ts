@@ -192,5 +192,5 @@ export interface RPGForgeState {
   inventory: Item[];
   gold: number;
   skillNodes: SkillNode[];
-  activeTab: 'foundry' | 'character' | 'skills' | 'inventory' | 'combat' | 'forge' | 'godot' | 'sandbox' | 'resources';
+  activeTab: 'foundry' | 'skin-studio' | 'character' | 'skills' | 'inventory' | 'combat' | 'forge' | 'godot' | 'sandbox' | 'resources';
 }

@@ -1,0 +1,1334 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+import {
+  ANATOMICAL_COORDINATE_CONVENTIONS,
+  auditQuadTopology,
+  BODY_PRESET_LIST,
+  BODY_PRESETS,
+  buildLoftedMesh,
+  buildMonotoneSpline,
+  catmullClarkSubdivide,
+  computeAnatomicalProportions,
+  computeQuadVertexNormals,
+  computeVertexCurvature,
+  computeVertexNormals,
+  createCharacterDefinitionFromPreset,
+  createDefaultQuadAnatomyControls,
+  createEllipticalCrossSection,
+  DualCharacterEngineRouter,
+  evaluateJunctionStrategies,
+  extractQuadWireframePositions,
+  fromFoundrySnapshot,
+  fromRPGForgeState,
+  FULL_BODY_LOD_PROFILES,
+  generateProceduralBody,
+  generateProceduralTorso,
+  generateQuadProceduralBody,
+  hermiteTable,
+  interpolateCrossSections,
+  LANDMARK_SPECS,
+  mapDefinitionToQuadBodyParams,
+  mapLegacyHtmlSlidersToControls,
+  orientQuadFacesConsistently,
+  QUAD_LOD_PROFILES,
+  QuadControlCage,
+  rectBoundaryLoop,
+  removeDegenerateQuads,
+  removeUnusedVertices,
+  repairQuadTopology,
+  sanitizeFullBodyParams,
+  sanitizeTorsoParams,
+  SeededRng,
+  softMinClamp,
+  TORSO_RESOLUTION_PRESETS,
+  triangulateQuadMesh,
+  validateMesh,
+  verifyQuadCorrespondence,
+  verifyVertexCorrespondence,
+} from '../src/engine/index.ts';
+import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer.ts';
+import * as THREE from 'three';
+import {
+  applyTriplanarSkinShader,
+  computeAnatomicalSkinColors,
+  createProceduralSkinTextures,
+} from '../src/engine/renderer/skinLayer.ts';
+import { INITIAL_STATE } from '../src/data/initialState.ts';
+import { RPG_PRESETS } from '../src/data/presets.ts';
+
+describe('Foundational Geometry Utilities', () => {
+  it('generates elliptical cross-sections with exact vertex count and radius bounds', () => {
+    const ring = createEllipticalCrossSection({
+      y: 0.5,
+      rx: 0.2,
+      rz: 0.12,
+      segments: 24,
+    });
+    assert.equal(ring.vertices.length, 24);
+    for (const v of ring.vertices) {
+      assert.ok(Number.isFinite(v.position.x));
+      assert.ok(Number.isFinite(v.position.y));
+      assert.ok(Number.isFinite(v.position.z));
+      assert.equal(v.position.y, 0.5);
+      const normRadius =
+        (v.position.x / 0.2) ** 2 + (v.position.z / 0.12) ** 2;
+      assert.ok(Math.abs(normRadius - 1) < 1e-6);
+    }
+  });
+
+  it('interpolates cross-sections smoothly and builds a watertight manifold loft', () => {
+    const low = createEllipticalCrossSection({ y: 0, rx: 0.16, rz: 0.11, segments: 20, v: 0 });
+    const high = createEllipticalCrossSection({ y: 0.5, rx: 0.22, rz: 0.13, segments: 20, v: 1 });
+    const mid = interpolateCrossSections(low, high, 0.5);
+    assert.ok(Math.abs(mid.y - 0.25) < 1e-9);
+
+    const mesh = buildLoftedMesh([low, mid, high], {
+      capBottom: true,
+      capTop: true,
+      duplicateUvSeam: true,
+    });
+    const report = validateMesh(mesh);
+    assert.equal(report.valid, true, report.issues.join('; '));
+    assert.equal(report.isWatertight, true);
+    assert.equal(report.isManifold, true);
+    assert.equal(report.degenerateTriangleCount, 0);
+    assert.equal(report.inconsistentWindingCount, 0);
+    assert.equal(report.boundaryEdgeCount, 0);
+    assert.equal(report.nonManifoldEdgeCount, 0);
+    assert.ok(report.signedVolume > 0);
+  });
+
+  it('welds vertex normals seamlessly across UV seam duplicates', () => {
+    const r0 = createEllipticalCrossSection({ y: 0, rx: 0.2, rz: 0.2, segments: 16, v: 0 });
+    const r1 = createEllipticalCrossSection({ y: 0.4, rx: 0.2, rz: 0.2, segments: 16, v: 1 });
+    const mesh = buildLoftedMesh([r0, r1], { capBottom: true, capTop: true, duplicateUvSeam: true });
+    // Vertex 0 (u=0) and vertex 16 (u=1) share identical 3D positions
+    for (let k = 0; k < 3; k++) {
+      assert.ok(Math.abs(mesh.normals[k] - mesh.normals[16 * 3 + k]) < 1e-5);
+    }
+    const recomputed = computeVertexNormals(mesh.positions, mesh.indices);
+    assert.equal(recomputed.length, mesh.normals.length);
+  });
+
+  it('hermiteTable clamps endpoints and interpolates interior values smoothly', () => {
+    const rows = [
+      [0, 1],
+      [1, 3],
+      [2, 2],
+    ];
+    assert.equal(hermiteTable(rows, -5, 1), 1);
+    assert.equal(hermiteTable(rows, 5, 1), 2);
+    const mid = hermiteTable(rows, 0.5, 1);
+    assert.ok(mid > 1 && mid < 3);
+  });
+});
+
+describe('Experimental Procedural Torso Prototype', () => {
+  it('produces valid, watertight, manifold indexed geometry for default parameters', () => {
+    const res = generateProceduralTorso();
+    const report = validateMesh(res.mesh);
+    assert.equal(report.valid, true, report.issues.join('; '));
+    assert.equal(report.isWatertight, true);
+    assert.equal(report.isManifold, true);
+    assert.equal(report.degenerateTriangleCount, 0);
+    assert.equal(report.hasInvalidNumbers, false);
+    assert.equal(report.outOfBoundsIndexCount, 0);
+    assert.equal(res.warnings.length, 0);
+    assert.ok(res.stats.vertexCount > 100);
+    assert.ok(res.stats.triangleCount > 100);
+  });
+
+  it('is strictly deterministic for identical inputs and seed', () => {
+    const a = generateProceduralTorso({ seed: 4242, torsoHeight: 0.61, chestWidth: 0.37 });
+    const b = generateProceduralTorso({ seed: 4242, torsoHeight: 0.61, chestWidth: 0.37 });
+
+    assert.deepEqual(Array.from(a.mesh.positions), Array.from(b.mesh.positions));
+    assert.deepEqual(Array.from(a.mesh.normals), Array.from(b.mesh.normals));
+    assert.deepEqual(Array.from(a.mesh.uvs), Array.from(b.mesh.uvs));
+    assert.deepEqual(Array.from(a.mesh.indices), Array.from(b.mesh.indices));
+  });
+
+  it('modifies vertex geometry measurably when body parameters change', () => {
+    const narrow = generateProceduralTorso({
+      torsoHeight: 0.45,
+      shoulderWidth: 0.3,
+      chestWidth: 0.25,
+      chestDepth: 0.18,
+      waistWidth: 0.2,
+      hipWidth: 0.26,
+    });
+    const wide = generateProceduralTorso({
+      torsoHeight: 0.72,
+      shoulderWidth: 0.58,
+      chestWidth: 0.46,
+      chestDepth: 0.34,
+      waistWidth: 0.38,
+      hipWidth: 0.48,
+    });
+
+    assert.ok(wide.mesh.bounds.size[0] > narrow.mesh.bounds.size[0] + 0.15);
+    assert.ok(wide.mesh.bounds.size[1] > narrow.mesh.bounds.size[1] + 0.2);
+    assert.ok(wide.mesh.bounds.size[2] > narrow.mesh.bounds.size[2] + 0.08);
+  });
+
+  it('remains watertight and valid under extreme and invalid parameter values', () => {
+    const extremeCases = [
+      { torsoHeight: 0.35, shoulderWidth: 0.24, chestWidth: 0.2, chestDepth: 0.14, waistWidth: 0.15, hipWidth: 0.2 },
+      { torsoHeight: 0.85, shoulderWidth: 0.72, chestWidth: 0.62, chestDepth: 0.44, waistWidth: 0.56, hipWidth: 0.64 },
+      { torsoHeight: 0.8, shoulderWidth: 0.7, chestWidth: 0.5, chestDepth: 0.35, waistWidth: 0.15, hipWidth: 0.6 },
+      sanitizeTorsoParams({
+        torsoHeight: Number.NaN,
+        shoulderWidth: Number.POSITIVE_INFINITY,
+        chestWidth: -50,
+        waistWidth: 999,
+        radialSegments: 2,
+        heightSegments: 1,
+      }),
+    ];
+
+    for (const cfg of extremeCases) {
+      const res = generateProceduralTorso(cfg);
+      const report = validateMesh(res.mesh);
+      assert.equal(report.valid, true, `Extreme config failed: ${report.issues.join('; ')}`);
+      assert.equal(report.isWatertight, true);
+      assert.equal(report.isManifold, true);
+      assert.equal(report.degenerateTriangleCount, 0);
+    }
+  });
+
+  it('scales triangle count cleanly across NPC Low, Player Medium, and Hero High resolutions', () => {
+    const low = generateProceduralTorso(TORSO_RESOLUTION_PRESETS['npc-low']);
+    const med = generateProceduralTorso(TORSO_RESOLUTION_PRESETS['player-medium']);
+    const high = generateProceduralTorso(TORSO_RESOLUTION_PRESETS['hero-high']);
+
+    assert.ok(low.stats.triangleCount < med.stats.triangleCount);
+    assert.ok(med.stats.triangleCount < high.stats.triangleCount);
+    assert.equal(validateMesh(low.mesh).isWatertight, true);
+    assert.equal(validateMesh(med.mesh).isWatertight, true);
+    assert.equal(validateMesh(high.mesh).isWatertight, true);
+  });
+
+  it('validateMesh catches injected NaN values, bad indices, and inverted winding', () => {
+    const base = generateProceduralTorso({ radialSegments: 12, heightSegments: 8 });
+    const badPosMesh = {
+      ...base.mesh,
+      positions: Float32Array.from(base.mesh.positions),
+    };
+    badPosMesh.positions[0] = Number.NaN;
+    assert.equal(validateMesh(badPosMesh).hasInvalidNumbers, true);
+    assert.equal(validateMesh(badPosMesh).valid, false);
+
+    const badWindingMesh = {
+      ...base.mesh,
+      indices: Uint32Array.from(base.mesh.indices),
+    };
+    // Flip first triangle only -> breaks shared edge winding consistency
+    const tmp = badWindingMesh.indices[1];
+    badWindingMesh.indices[1] = badWindingMesh.indices[2];
+    badWindingMesh.indices[2] = tmp;
+    const wReport = validateMesh(badWindingMesh);
+    assert.ok(wReport.inconsistentWindingCount > 0);
+    assert.equal(wReport.valid, false);
+  });
+});
+
+describe('Dual-Engine Architecture & RPGForge Data Compatibility', () => {
+  it('maps existing RPGForge Studio state and presets to both engines cleanly', () => {
+    const router = new DualCharacterEngineRouter();
+    const states = [INITIAL_STATE, ...RPG_PRESETS.map((p) => p.state)];
+
+    for (const studioState of states) {
+      const def = fromRPGForgeState(studioState);
+      assert.equal(def.schemaVersion, '1.0.0');
+
+      const voxelRes = router.generate('voxel', def);
+      assert.equal(voxelRes.stats.engineId, 'voxel');
+      assert.equal(voxelRes.stats.experimental, false);
+      assert.equal(validateMesh(voxelRes.mesh).valid, true);
+
+      const procRes = router.generate('procedural-mesh', def);
+      assert.equal(procRes.stats.engineId, 'procedural-mesh');
+      assert.equal(procRes.stats.experimental, true);
+      assert.equal(validateMesh(procRes.mesh).valid, true);
+    }
+  });
+
+  it('maps Foundry v0.47 field snapshots cleanly via common adapter', () => {
+    const def = fromFoundrySnapshot({
+      job: 'Blacksmith / Craftsman',
+      sex: 'Female',
+      body: 'Broad',
+      skin: '#a9744f',
+      cloth: '#6b635b',
+      action: 'Work / Hammer',
+      physics: 'Natural',
+    });
+    assert.equal(def.identity.sex, 'female');
+    assert.equal(def.identity.build, 'broad');
+    assert.equal(def.skinAndHair.skinToneHex, '#a9744f');
+
+    const router = new DualCharacterEngineRouter();
+    const procRes = router.generate('procedural-mesh', def);
+    assert.equal(validateMesh(procRes.mesh).isWatertight, true);
+  });
+
+  it('preserves RPGForge Character Foundry v0.47 HTML and real voxel hull carver intact', () => {
+    const srcHtmlPath = path.resolve('src/rpgforge_character_foundry_v0_47.html');
+    const pubHtmlPath = path.resolve('public/rpgforge_character_foundry_v0_47.html');
+
+    assert.equal(fs.existsSync(srcHtmlPath), true);
+    assert.equal(fs.existsSync(pubHtmlPath), true);
+    const srcHtml = fs.readFileSync(srcHtmlPath, 'utf8');
+    const pubHtml = fs.readFileSync(pubHtmlPath, 'utf8');
+    assert.equal(srcHtml, pubHtml, 'src and public Foundry HTML copies should match');
+
+    // Verify essential preserved Foundry modules
+    assert.ok(srcHtml.includes('id="glbWorkerSrc"'));
+    assert.ok(srcHtml.includes('const GLB_CORE ='));
+    assert.ok(srcHtml.includes('const GLB_FOUNDRY ='));
+    assert.ok(srcHtml.includes('const PROFESSIONS ='));
+    assert.ok(srcHtml.includes('function poseFor('));
+    assert.ok(srcHtml.includes('function solvePhysics('));
+
+    // Extract & execute the real glbWorkerSrc voxel carver headlessly on an 8-view silhouette
+    const match = srcHtml.match(/<script\s+type="text\/plain"\s+id="glbWorkerSrc">([\s\S]*?)<\/script>/);
+    assert.ok(match && match[1], 'glbWorkerSrc script block must exist');
+
+    const sandbox: { self: Record<string, unknown> } = { self: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(match[1], sandbox);
+    const carveSync = sandbox.self.GLB_CARVE_SYNC as (req: unknown) => {
+      positions: Float32Array;
+      normals: Float32Array;
+      colors: Float32Array;
+      indices: Uint32Array;
+      stats: { solidVoxels: number; triCount: number };
+    };
+    assert.equal(typeof carveSync, 'function');
+
+    // Construct a small 64x64 synthetic silhouette circle across 8 views to verify real carver
+    const W = 64, H = 64;
+    const yaws = [180, 135, 90, 45, 0, -45, -90, -135].map((d) => (d * Math.PI) / 180);
+    const frames = yaws.map(() => {
+      const buf = new Uint8ClampedArray(W * H * 4);
+      for (let y = 16; y < 48; y++) {
+        for (let x = 20; x < 44; x++) {
+          const i = (y * W + x) * 4;
+          buf[i] = 178;
+          buf[i + 1] = 150;
+          buf[i + 2] = 112;
+          buf[i + 3] = 255;
+        }
+      }
+      return buf.buffer;
+    });
+
+    const carved = carveSync({
+      W,
+      H,
+      frames,
+      yaws,
+      elevation: Math.asin(0.5),
+      anchors: yaws.map(() => [32, 48]),
+      scale: 30,
+      grid: { dims: [24, 28, 24], min: [-0.4, -0.1, -0.4], size: 1 / 30 },
+      alphaThreshold: 128,
+      minViews: 8,
+      dilate: false,
+      removeIslands: true,
+      minComponentRatio: 0.02,
+      greedy: true,
+      creviceAO: 0.16,
+      flatTop: false,
+      exportScale: 1.8,
+      pivot: 'bottom',
+    });
+
+    assert.ok(carved.stats.solidVoxels > 0);
+    assert.ok(carved.stats.triCount > 0);
+    assert.equal(carved.indices.length, carved.stats.triCount * 3);
+  });
+});
+
+describe('Milestone 02: Anatomical Conventions, 24-Joint Landmarks & Junction Evaluation', () => {
+  it('defines coherent glTF/Godot Y-up, +Z-forward, +X-left conventions and 24-joint hierarchy', () => {
+    assert.equal(ANATOMICAL_COORDINATE_CONVENTIONS.units, 'metres');
+    assert.equal(ANATOMICAL_COORDINATE_CONVENTIONS.handedness, 'right-handed');
+    assert.equal(ANATOMICAL_COORDINATE_CONVENTIONS.verticalAxis, '+Y');
+    assert.equal(ANATOMICAL_COORDINATE_CONVENTIONS.forwardAxis, '+Z');
+    assert.equal(ANATOMICAL_COORDINATE_CONVENTIONS.leftAxis, '+X');
+    assert.equal(ANATOMICAL_COORDINATE_CONVENTIONS.groundPlaneY, 0);
+
+    const res = generateProceduralBody({ presetId: 'masculine-average', lodProfile: 'player-medium' });
+    const lms = res.landmarks ?? [];
+    assert.equal(lms.length, LANDMARK_SPECS.length);
+    assert.equal(lms.length, 24);
+
+    const byId = new Map(lms.map((l) => [l.id, l]));
+    const root = byId.get('root')!;
+    const head = byId.get('head')!;
+    assert.deepEqual(root.position, [0, 0, 0]);
+    assert.ok(head.position[1] > 1.5);
+    assert.ok(head.position[2] > 0); // +Z forward facial reference
+
+    for (const lm of lms) {
+      assert.ok(lm.position.every((v) => Number.isFinite(v)), `Non-finite landmark ${lm.id}`);
+      if (lm.parentId) {
+        assert.ok(byId.has(lm.parentId), `Missing parent ${lm.parentId} for ${lm.id}`);
+      }
+      if (lm.id.endsWith('_L')) {
+        const rightId = `${lm.id.slice(0, -2)}_R` as typeof lm.id;
+        const right = byId.get(rightId)!;
+        assert.ok(lm.position[0] > 0, `${lm.id} should be on +X anatomical left`);
+        assert.ok(right.position[0] < 0, `${rightId} should be on -X anatomical right`);
+        assert.ok(Math.abs(lm.position[0] + right.position[0]) < 1e-4);
+        assert.ok(Math.abs(lm.position[1] - right.position[1]) < 1e-4);
+        assert.ok(Math.abs(lm.position[2] - right.position[2]) < 1e-4);
+      }
+    }
+  });
+
+  it('evaluates Junction Strategies A, B, and C cleanly with Strategy C watertight & topology-preserving', () => {
+    const metrics = evaluateJunctionStrategies();
+    assert.equal(metrics.length, 3);
+    const stratA = metrics.find((m) => m.strategy === 'A-topological-ring-stitch')!;
+    const stratB = metrics.find((m) => m.strategy === 'B-implicit-sdf-surface-nets')!;
+    const stratC = metrics.find((m) => m.strategy === 'C-hybrid-cage-contour')!;
+
+    assert.equal(stratA.isWatertight, true);
+    assert.equal(stratB.isWatertight, true);
+    assert.equal(stratB.preservesEdgeLoops, false);
+    assert.equal(stratC.isWatertight, true);
+    assert.equal(stratC.isManifold, true);
+    assert.equal(stratC.connectedComponents, 1);
+    assert.equal(stratC.preservesEdgeLoops, true);
+    assert.equal(stratC.preservesLinearUvs, true);
+  });
+});
+
+describe('Milestone 02: Full-Body Anatomy Presets, LODs & Dimorphism', () => {
+  it('generates watertight, manifold, single-component, 0-SI geometry across all 8 presets', () => {
+    assert.equal(BODY_PRESET_LIST.length, 8);
+    const volumes = new Map<string, number>();
+
+    for (const preset of BODY_PRESET_LIST) {
+      const res = generateProceduralBody({ ...preset.params, lodProfile: 'player-medium' });
+      const report = validateMesh(res.mesh, { checkSelfIntersections: true });
+
+      assert.equal(report.valid, true, `${preset.id} invalid: ${report.issues.join('; ')}`);
+      assert.equal(report.isWatertight, true, `${preset.id} must be watertight`);
+      assert.equal(report.isManifold, true, `${preset.id} must be manifold`);
+      assert.equal(report.connectedComponentCount, 1, `${preset.id} must be 1 connected component`);
+      assert.equal(report.degenerateTriangleCount, 0, `${preset.id} zero degenerate tris`);
+      assert.equal(report.duplicateTriangleCount, 0, `${preset.id} zero duplicate tris`);
+      assert.equal(report.inconsistentWindingCount, 0, `${preset.id} consistent winding`);
+      assert.equal(report.selfIntersectionCount, 0, `${preset.id} zero self-intersections`);
+      assert.ok(report.groundAlignmentError < 1e-4, `${preset.id} grounded at y=0`);
+      assert.ok(report.symmetryScore > 0.995, `${preset.id} high symmetry (${report.symmetryScore})`);
+      assert.ok(
+        Math.abs((res.stats.actualHeightMetres ?? 0) - preset.params.totalHeightMetres) < 0.002,
+        `${preset.id} stature matches ${preset.params.totalHeightMetres}m`
+      );
+      volumes.set(preset.id, report.signedVolume);
+    }
+
+    assert.ok(volumes.get('masculine-slim')! < volumes.get('masculine-athletic')!);
+    assert.ok(volumes.get('masculine-athletic')! < volumes.get('masculine-heavy')!);
+    assert.ok(volumes.get('feminine-slim')! < volumes.get('feminine-athletic')!);
+    assert.ok(volumes.get('feminine-athletic')! < volumes.get('feminine-heavy')!);
+  });
+
+  it('produces anatomically dimorphic male vs female silhouettes', () => {
+    const male = generateProceduralBody({ ...BODY_PRESETS['masculine-average'].params, lodProfile: 'player-medium' });
+    const female = generateProceduralBody({ ...BODY_PRESETS['feminine-average'].params, lodProfile: 'player-medium' });
+    // Male average taller and broader shoulder span than female average
+    assert.ok(male.mesh.bounds.size[1] > female.mesh.bounds.size[1] + 0.08);
+    assert.ok(male.mesh.bounds.size[0] > female.mesh.bounds.size[0] + 0.04);
+
+    // Inspect female vs male chest anterior (+Z) projection around upper bust level (~76% stature)
+    const maxAnteriorZ = (mesh: typeof male.mesh, yMin: number, yMax: number) => {
+      let maxZ = -Infinity;
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        const y = mesh.positions[i + 1];
+        if (y >= yMin && y <= yMax) {
+          maxZ = Math.max(maxZ, mesh.positions[i + 2]);
+        }
+      }
+      return maxZ;
+    };
+    const fChestZ = maxAnteriorZ(female.mesh, female.mesh.bounds.size[1] * 0.70, female.mesh.bounds.size[1] * 0.76);
+    const fWaistZ = maxAnteriorZ(female.mesh, female.mesh.bounds.size[1] * 0.59, female.mesh.bounds.size[1] * 0.63);
+    const bustProjectionDelta = fChestZ - fWaistZ;
+    assert.ok(bustProjectionDelta > 0.025, `Female bust forward relief should be pronounced (${bustProjectionDelta})`);
+  });
+
+  it('meets all three LOD polygon budgets with watertight manifold topology', () => {
+    const low = generateProceduralBody({ presetId: 'masculine-average', lodProfile: 'npc-low' });
+    const med = generateProceduralBody({ presetId: 'masculine-average', lodProfile: 'player-medium' });
+    const high = generateProceduralBody({ presetId: 'masculine-average', lodProfile: 'hero-high' });
+
+    assert.ok(low.stats.triangleCount >= 1500 && low.stats.triangleCount <= 4000);
+    assert.ok(med.stats.triangleCount >= 6000 && med.stats.triangleCount <= 15000);
+    assert.ok(high.stats.triangleCount >= 20000 && high.stats.triangleCount <= 40000);
+    assert.ok(low.stats.triangleCount < med.stats.triangleCount);
+    assert.ok(med.stats.triangleCount < high.stats.triangleCount);
+
+    for (const res of [low, med, high]) {
+      const r = validateMesh(res.mesh, { checkSelfIntersections: true });
+      assert.equal(r.valid, true, r.issues.join('; '));
+      assert.equal(r.isWatertight, true);
+      assert.equal(r.isManifold, true);
+      assert.equal(r.connectedComponentCount, 1);
+      assert.equal(r.selfIntersectionCount, 0);
+    }
+
+    assert.ok(FULL_BODY_LOD_PROFILES['hero-high'].fingerMode === 'five-digit');
+  });
+
+  it('is strictly deterministic and responds measurably to limb, head, shoulder, and mass parameters', () => {
+    const a = generateProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'npc-low', seed: 7777 });
+    const b = generateProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'npc-low', seed: 7777 });
+    assert.deepEqual(Array.from(a.mesh.positions), Array.from(b.mesh.positions));
+    assert.deepEqual(Array.from(a.mesh.indices), Array.from(b.mesh.indices));
+
+    const shortLimb = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'npc-low',
+      totalHeightMetres: 1.56,
+      shoulderWidth: 0.34,
+      armLength: 0.50,
+      footLength: 0.21,
+      headScale: 0.88,
+    });
+    const tallBroad = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'npc-low',
+      totalHeightMetres: 1.98,
+      shoulderWidth: 0.56,
+      armLength: 0.70,
+      footLength: 0.30,
+      headScale: 1.15,
+    });
+    assert.ok(tallBroad.mesh.bounds.size[1] > shortLimb.mesh.bounds.size[1] + 0.35);
+    assert.ok(tallBroad.mesh.bounds.size[0] > shortLimb.mesh.bounds.size[0] + 0.18);
+    assert.ok(tallBroad.mesh.bounds.size[2] > shortLimb.mesh.bounds.size[2] + 0.04);
+  });
+
+  it('survives extreme individual and 10 seeded randomized parameter configurations cleanly', () => {
+    const extremeConfigs = [
+      sanitizeFullBodyParams({
+        presetId: 'masculine-heavy',
+        totalHeightMetres: 2.08,
+        bodyMassScale: 1.38,
+        muscularity: 1,
+        bodyFat: 1,
+        shoulderWidth: 0.62,
+        waistWidth: 0.48,
+        hipWidth: 0.54,
+        lodProfile: 'npc-low',
+      }),
+      sanitizeFullBodyParams({
+        presetId: 'feminine-slim',
+        totalHeightMetres: 1.48,
+        bodyMassScale: 0.72,
+        muscularity: 0,
+        bodyFat: 0,
+        shoulderWidth: 0.28,
+        waistWidth: 0.17,
+        hipWidth: 0.24,
+        armLength: 0.46,
+        legLength: 0.68,
+        lodProfile: 'npc-low',
+      }),
+      sanitizeFullBodyParams({
+        totalHeightMetres: Number.NaN,
+        chestWidth: Number.POSITIVE_INFINITY,
+        thighThickness: -5,
+        footLength: 99,
+        lodProfile: 'npc-low',
+      }),
+    ];
+
+    for (const cfg of extremeConfigs) {
+      const res = generateProceduralBody(cfg);
+      const rep = validateMesh(res.mesh, { checkSelfIntersections: true });
+      assert.equal(rep.valid, true, rep.issues.join('; '));
+      assert.equal(rep.isWatertight, true);
+      assert.equal(rep.isManifold, true);
+      assert.equal(rep.connectedComponentCount, 1);
+      assert.equal(rep.hasInvalidNumbers, false);
+      assert.ok(rep.groundAlignmentError < 1e-4);
+    }
+
+    const rng = new SeededRng(20261229);
+    for (let i = 0; i < 10; i++) {
+      const isF = i % 2 === 1;
+      const cfg = sanitizeFullBodyParams({
+        presetId: isF ? 'feminine-average' : 'masculine-average',
+        sex: isF ? 'female' : 'male',
+        totalHeightMetres: rng.range(1.52, 2.02),
+        bodyMassScale: rng.range(0.75, 1.32),
+        muscularity: rng.range(0, 1),
+        bodyFat: rng.range(0, 1),
+        shoulderWidth: rng.range(0.32, 0.58),
+        chestWidth: rng.range(0.26, 0.46),
+        waistWidth: rng.range(0.19, 0.40),
+        hipWidth: rng.range(0.27, 0.48),
+        armLength: rng.range(0.48, 0.72),
+        legLength: rng.range(0.74, 1.05),
+        thighThickness: rng.range(0.13, 0.23),
+        footLength: rng.range(0.21, 0.30),
+        headScale: rng.range(0.88, 1.16),
+        lodProfile: 'npc-low',
+        seed: 100 + i * 37,
+      });
+      const res = generateProceduralBody(cfg);
+      const rep = validateMesh(res.mesh, { checkSelfIntersections: true });
+      assert.equal(rep.valid, true, `Random stress #${i} failed: ${rep.issues.join('; ')}`);
+      assert.equal(rep.isWatertight, true);
+      assert.equal(rep.isManifold, true);
+      assert.equal(rep.connectedComponentCount, 1);
+      assert.equal(rep.selfIntersectionCount, 0);
+    }
+  });
+
+  it('connects expanded CharacterDefinition and DualCharacterEngineRouter without breaking defaults', () => {
+    const def = createCharacterDefinitionFromPreset('feminine-athletic');
+    assert.equal(def.identity.species, 'human');
+    assert.equal(def.identity.presetId, 'feminine-athletic');
+
+    const router = new DualCharacterEngineRouter();
+    const res = router.generate('procedural-mesh', def, { lodProfile: 'hero-high' });
+    assert.equal(res.stats.engineId, 'procedural-mesh');
+    assert.equal(res.stats.lodProfile, 'hero-high');
+    assert.equal(res.stats.isWatertight, true);
+    assert.equal(res.stats.isManifold, true);
+    assert.equal(res.stats.connectedComponents, 1);
+    assert.ok((res.landmarks?.length ?? 0) === 24);
+  });
+
+  it('produces reproducible non-empty offline QA visual captures via software Z-buffer renderer', async () => {
+    const { runOfflineQaCaptures } = await import('../scripts/qaCapture.ts');
+    const qa = runOfflineQaCaptures({ width: 140, height: 180 });
+    assert.equal(qa.hasBrowserBinary, false);
+    assert.equal(qa.visualApprovalStatus, 'pending-browser-or-human-review');
+    assert.equal(qa.captures.length, 43); // 8*2 presets + 2*9 compass + 3 LOD + 6 closeups
+    for (const c of qa.captures) {
+      assert.ok(c.foregroundPixels > 250, `${c.name} must render visible pixels`);
+      assert.ok(c.drawnTriangles > 0, `${c.name} must rasterize triangles`);
+    }
+  });
+});
+
+describe('Milestone 02.5: Landmark Proportions, Layered Sculpting, Correspondence & Viewport Shaders', () => {
+  it('computes adult head-unit proportions (7.0-8.2 heads) with interlocked anatomical landmarks', () => {
+    for (const preset of BODY_PRESET_LIST) {
+      const p = computeAnatomicalProportions(preset.params);
+      assert.ok(
+        p.headUnits >= 7.0 && p.headUnits <= 8.2,
+        `${preset.id} headUnits (${p.headUnits.toFixed(2)}) out of realistic range`
+      );
+      assert.ok(p.yCrotchSaddle > p.yKnee && p.yKnee > p.yAnkle);
+      assert.ok(p.yShoulderPivot > p.elbowYCheck && p.elbowYCheck > p.wristYCheck);
+      // Elbow rests near waist/lower ribcage level; wrist rests near hip/pelvis level; knee ~mid-leg
+      assert.ok(Math.abs(p.elbowYCheck - p.yWaist) < 0.14);
+      assert.ok(Math.abs(p.wristYCheck - p.yHipJoint) < 0.14);
+      const kneeRatio = (p.yKnee - p.yAnkle) / (p.yHipJoint - p.yAnkle);
+      assert.ok(kneeRatio > 0.44 && kneeRatio < 0.56);
+    }
+  });
+
+  it('separates muscularity, bodyFat, and anatomicalRefinement cleanly while maintaining exact topology', () => {
+    const base = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'player-medium',
+      muscularity: 0,
+      bodyFat: 0,
+      anatomicalRefinement: 1,
+    });
+    const muscular = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'player-medium',
+      muscularity: 1,
+      bodyFat: 0,
+      anatomicalRefinement: 1,
+    });
+    const heavyFat = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'player-medium',
+      muscularity: 0,
+      bodyFat: 1,
+      anatomicalRefinement: 1,
+    });
+    const unrefined = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'player-medium',
+      muscularity: 0.75,
+      bodyFat: 0.25,
+      anatomicalRefinement: 0,
+    });
+    const refined = generateProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'player-medium',
+      muscularity: 0.75,
+      bodyFat: 0.25,
+      anatomicalRefinement: 1,
+    });
+
+    const maxDelta = (a: Float32Array, b: Float32Array) => {
+      let d = 0;
+      for (let i = 0; i < a.length; i++) {
+        d = Math.max(d, Math.abs(a[i] - b[i]));
+      }
+      return d;
+    };
+
+    assert.ok(maxDelta(base.mesh.positions, muscular.mesh.positions) > 0.008);
+    assert.ok(maxDelta(base.mesh.positions, heavyFat.mesh.positions) > 0.008);
+    assert.ok(maxDelta(muscular.mesh.positions, heavyFat.mesh.positions) > 0.01);
+    assert.ok(maxDelta(unrefined.mesh.positions, refined.mesh.positions) > 0.006);
+
+    for (const candidate of [muscular, heavyFat, unrefined, refined]) {
+      const vc = verifyVertexCorrespondence(base.mesh, candidate.mesh);
+      assert.equal(vc.matches, true);
+      assert.equal(vc.identicalIndices, true);
+      assert.equal(vc.identicalRegions, true);
+    }
+  });
+
+  it('guarantees 1:1 vertex, index, and regionIds correspondence across all 8 presets at all 3 LODs', () => {
+    for (const lodId of ['npc-low', 'player-medium', 'hero-high'] as const) {
+      const ref = generateProceduralBody({ ...BODY_PRESET_LIST[0].params, lodProfile: lodId });
+      for (const preset of BODY_PRESET_LIST) {
+        const res = generateProceduralBody({ ...preset.params, lodProfile: lodId });
+        const vc = verifyVertexCorrespondence(ref.mesh, res.mesh);
+        assert.equal(
+          vc.matches,
+          true,
+          `${lodId}/${preset.id}: vA=${vc.vertexCountA} vB=${vc.vertexCountB} idx=${vc.identicalIndices} reg=${vc.identicalRegions}`
+        );
+        assert.equal(vc.identicalIndices, true);
+        assert.equal(vc.identicalRegions, true);
+      }
+    }
+  });
+
+  it('assigns valid anatomical regionIds (0..11) and finite discrete vertex curvature in [-1, 1]', () => {
+    const res = generateProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'player-medium' });
+    const vCount = res.mesh.positions.length / 3;
+    assert.ok(res.mesh.regionIds, 'mesh.regionIds must be populated');
+    assert.equal(res.mesh.regionIds.length, vCount);
+
+    const seenRegions = new Set<number>();
+    for (let i = 0; i < vCount; i++) {
+      const r = res.mesh.regionIds[i];
+      assert.ok(r >= 0 && r <= 11, `Unexpected regionId ${r}`);
+      seenRegions.add(r);
+    }
+    assert.equal(seenRegions.size, 12, 'All 12 anatomical region IDs should be represented');
+
+    const curvature = computeVertexCurvature(res.mesh.positions, res.mesh.normals, res.mesh.indices);
+    assert.equal(curvature.length, vCount);
+    let nonZero = 0;
+    for (let i = 0; i < vCount; i++) {
+      assert.ok(Number.isFinite(curvature[i]));
+      assert.ok(curvature[i] >= -1 && curvature[i] <= 1);
+      if (Math.abs(curvature[i]) > 0.01) nonZero++;
+    }
+    assert.ok(nonZero > vCount * 0.5);
+  });
+
+  it('renders Clay, Skin, Regions, Curvature modes and Symmetry guide cleanly', () => {
+    const res = generateProceduralBody({ presetId: 'masculine-athletic', lodProfile: 'npc-low' });
+    const renderer = new ProceduralViewportRenderer();
+    const img = {
+      width: 140,
+      height: 180,
+      data: new Uint8ClampedArray(140 * 180 * 4),
+      colorSpace: 'srgb',
+    } as unknown as ImageData;
+
+    const checksums = new Map<string, number>();
+    for (const colorMode of ['clay', 'skin', 'region', 'curvature'] as const) {
+      const stats = renderer.render(
+        null,
+        140,
+        180,
+        res.mesh,
+        { yaw: 0.35, pitch: 0.08, zoom: 1.0 },
+        {
+          wireframe: false,
+          shaded: true,
+          showGrid: true,
+          showHeightRuler: true,
+          showSymmetryGuide: true,
+          colorMode,
+          projection: 'orthographic',
+          landmarks: res.landmarks,
+        },
+        img
+      );
+      assert.ok(stats.drawnTriangles > 0);
+      let hash = 2166136261;
+      for (let i = 0; i < img.data.length; i += 8) {
+        hash = Math.imul(hash ^ img.data[i] ^ (img.data[i + 1] << 3) ^ (img.data[i + 2] << 6), 16777619) >>> 0;
+      }
+      checksums.set(colorMode, hash);
+    }
+
+    assert.equal(new Set(checksums.values()).size, 4, 'All 4 shader modes must produce distinct outputs');
+  });
+});
+
+describe('Step 1: Quad Geometry, Topology Repair, Subdivision & Monotone Spline', () => {
+  function buildClosedQuadCube(withOrphans = 0, flipFaceIndex = -1): ReturnType<QuadControlCage['toQuadMesh']> {
+    const cage = new QuadControlCage('#c29472');
+    const coords: Array<[number, number, number]> = [
+      [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+      [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1],
+    ];
+    for (let i = 0; i < coords.length; i++) {
+      cage.addVertex(coords[i][0], coords[i][1], coords[i][2], i % 4, i, [i / 7, 0.5]);
+    }
+    for (let k = 0; k < withOrphans; k++) {
+      cage.addVertex(99 + k, 99, 99, 11, 99, [0, 0]);
+    }
+    const faces: Array<[number, number, number, number]> = [
+      [4, 5, 6, 7], // +Z
+      [1, 0, 3, 2], // -Z
+      [5, 1, 2, 6], // +X
+      [0, 4, 7, 3], // -X
+      [7, 6, 2, 3], // +Y
+      [0, 1, 5, 4], // -Y
+    ];
+    for (let f = 0; f < faces.length; f++) {
+      const [a, b, c, d] = faces[f];
+      if (f === flipFaceIndex) cage.addQuad(a, d, c, b);
+      else cage.addQuad(a, b, c, d);
+    }
+    cage.addHighlightLoop('top', '#ff0000', [7, 6, 2, 3]);
+    return cage.toQuadMesh('TestCube');
+  }
+
+  it('buildMonotoneSpline interpolates knots exactly without overshoot and softMinClamp stays smooth', () => {
+    const xs = [0, 0.3, 0.6, 1.0];
+    const ys = [0.2, 0.2, 0.85, 0.85];
+    const spline = buildMonotoneSpline(xs, ys);
+    for (let i = 0; i < xs.length; i++) {
+      assert.ok(Math.abs(spline(xs[i]) - ys[i]) < 1e-6);
+    }
+    for (let t = 0; t <= 1; t += 0.02) {
+      const v = spline(t);
+      assert.ok(v >= 0.2 - 1e-6 && v <= 0.85 + 1e-6, `Overshoot at ${t}: ${v}`);
+    }
+    assert.ok(softMinClamp(-1, 0.01, 40) > 0);
+    assert.ok(softMinClamp(0.5, 0.01, 40) > 0.49);
+  });
+
+  it('removes unused orphan vertices, remaps highlight loops, and computes true active-vertex Euler chi=2', () => {
+    const cubeWithOrphans = buildClosedQuadCube(100);
+    const rawAudit = auditQuadTopology(cubeWithOrphans);
+    assert.equal(rawAudit.unusedVertices, 100);
+    assert.equal(rawAudit.activeVertices, 8);
+    assert.equal(rawAudit.eulerCharacteristic, 2); // V_active(8) - E(12) + F(6) = 2, NOT 102!
+
+    const cleaned = removeUnusedVertices(cubeWithOrphans);
+    assert.equal(cleaned.removedCount, 100);
+    const cleanAudit = auditQuadTopology(cleaned.mesh);
+    assert.equal(cleanAudit.totalVertices, 8);
+    assert.equal(cleanAudit.unusedVertices, 0);
+    assert.equal(cleanAudit.eulerCharacteristic, 2);
+    assert.equal(cleaned.mesh.highlightLoops?.length, 1);
+    assert.equal(cleaned.mesh.highlightLoops![0].vertices.length, 4);
+  });
+
+  it('repairs deliberately inverted local faces via BFS half-edge adjacency and drops degenerate quads', () => {
+    const broken = buildClosedQuadCube(12, 2); // flip +X face only
+    const beforeAudit = auditQuadTopology(broken);
+    assert.equal(beforeAudit.inconsistentOrientationEdgeCount, 4);
+    assert.equal(beforeAudit.unusedVertices, 12);
+
+    const degCage = new QuadControlCage();
+    for (let i = 0; i < broken.positions.length; i += 3) {
+      degCage.addVertex(broken.positions[i], broken.positions[i + 1], broken.positions[i + 2]);
+    }
+    for (let q = 0; q < broken.quads.length; q += 4) {
+      degCage.addQuad(broken.quads[q], broken.quads[q + 1], broken.quads[q + 2], broken.quads[q + 3]);
+    }
+    degCage.addQuad(0, 0, 1, 2); // degenerate collapsed quad
+    const noDeg = removeDegenerateQuads(degCage.toQuadMesh('DegTest'));
+    assert.equal(noDeg.removedQuads, 1);
+
+    const repaired = orientQuadFacesConsistently(removeUnusedVertices(broken).mesh);
+    assert.equal(repaired.inconsistentEdgesBefore, 4);
+    assert.equal(repaired.inconsistentEdgesAfter, 0);
+    assert.equal(repaired.flippedQuadCount, 1);
+
+    const full = repairQuadTopology(degCage.toQuadMesh('FullRepair'));
+    assert.equal(full.removedQuads, 1);
+    assert.equal(full.removedVertices, 12);
+    assert.equal(full.audit.isWatertight, true);
+    assert.equal(full.audit.isManifold, true);
+    assert.equal(full.audit.inconsistentOrientationEdgeCount, 0);
+    assert.equal(full.audit.eulerCharacteristic, 2);
+    assert.ok(full.audit.signedVolume > 0);
+  });
+
+  it('subdivides quad meshes with boundary preservation, creases, regional weights & 1:1 correspondence', () => {
+    const cube = buildClosedQuadCube();
+    const s1 = catmullClarkSubdivide(cube, { levels: 1 });
+    const s2 = catmullClarkSubdivide(cube, { levels: 2 });
+
+    assert.equal(s1.quads.length / 4, 24);
+    assert.equal(s2.quads.length / 4, 96);
+
+    for (const sm of [s1, s2]) {
+      const a = auditQuadTopology(sm);
+      assert.equal(a.isWatertight, true);
+      assert.equal(a.isManifold, true);
+      assert.equal(a.unusedVertices, 0);
+      assert.equal(a.inconsistentOrientationEdgeCount, 0);
+      assert.equal(a.degenerateQuadCount, 0);
+      assert.equal(a.eulerCharacteristic, 2);
+      assert.ok(a.signedVolume > 0);
+
+      const wire = extractQuadWireframePositions(sm);
+      assert.equal(wire.length, a.uniqueEdgeCount * 6);
+      const qNormals = computeQuadVertexNormals(sm.positions, sm.quads);
+      assert.equal(qNormals.length, sm.positions.length);
+
+      const tri = triangulateQuadMesh(sm, { clampGroundY: true, quadSmoothNormals: true });
+      const triRep = validateMesh(tri.mesh);
+      assert.equal(triRep.valid, true, triRep.issues.join('; '));
+      assert.equal(triRep.isWatertight, true);
+      assert.equal(triRep.isManifold, true);
+      assert.ok(triRep.groundAlignmentError < 1e-5);
+    }
+
+    // Open single-quad patch tests boundary preservation
+    const patch = new QuadControlCage();
+    patch.addVertex(-1, 0, -1, 0, 0);
+    patch.addVertex(1, 0, -1, 0, 0);
+    patch.addVertex(1, 0, 1, 0, 0);
+    patch.addVertex(-1, 0, 1, 0, 0);
+    patch.addQuad(0, 1, 2, 3);
+    const subPatch = catmullClarkSubdivide(patch.toQuadMesh('Patch'), { levels: 1, preserveBoundaries: true });
+    // Corner vertex 0 stays pinned at (-1,0,-1)
+    assert.equal(subPatch.positions[0], -1);
+    assert.equal(subPatch.positions[2], -1);
+
+    // Regional weight=0 pins vertices of region 0
+    const pinned = catmullClarkSubdivide(cube, {
+      levels: 1,
+      regionSmoothWeights: new Map([[0, 0]]),
+    });
+    assert.equal(pinned.positions[0], cube.positions[0]);
+    assert.equal(pinned.positions[1], cube.positions[1]);
+    assert.equal(pinned.positions[2], cube.positions[2]);
+
+    // Quad correspondence check matches identical topology & flags changed positions
+    const moved = {
+      ...s1,
+      positions: Float32Array.from(s1.positions),
+    };
+    moved.positions[0] += 0.05;
+    const qc = verifyQuadCorrespondence(s1, moved);
+    assert.equal(qc.matches, true);
+    assert.equal(qc.identicalQuads, true);
+    assert.ok(qc.maxDisplacementMetres > 0.049);
+
+    // rectBoundaryLoop returns closed perimeter of rectangular cutout
+    const grid = [
+      [0, 1, 2, 3],
+      [4, 5, 6, 7],
+      [8, 9, 10, 11],
+    ];
+    assert.deepEqual(rectBoundaryLoop(grid, 0, 2, 1, 3, 4), [1, 2, 3, 7, 11, 10, 9, 5]);
+  });
+});
+
+describe('Milestone 04.2: Pure-Quad Anatomy Engine, Adapter & LODs', () => {
+  it('generates watertight, manifold, euler=2, zero-degenerate quad meshes across all 8 presets × 3 LODs + sculpting-preview', () => {
+    for (const lod of ['npc-low', 'player-medium', 'hero-high'] as const) {
+      const budget = QUAD_LOD_PROFILES[lod];
+      const ref = generateQuadProceduralBody({ presetId: BODY_PRESET_LIST[0].id, lodProfile: lod });
+      for (const preset of BODY_PRESET_LIST) {
+        const res = generateQuadProceduralBody({ presetId: preset.id, lodProfile: lod });
+        const a = res.quadAudit;
+        const tri = validateMesh(res.mesh, { checkSelfIntersections: lod === 'npc-low' });
+
+        assert.equal(res.engineVersion, 'm04.2-quad');
+        assert.ok(
+          res.stats.triangleCount >= budget.minTris && res.stats.triangleCount <= budget.maxTris,
+          `${lod}/${preset.id}: tris=${res.stats.triangleCount} outside [${budget.minTris}, ${budget.maxTris}]`
+        );
+        assert.equal(a.unusedVertices, 0);
+        assert.equal(a.inconsistentOrientationEdgeCount, 0);
+        assert.equal(a.boundaryEdgeCount, 0);
+        assert.equal(a.nonManifoldEdgeCount, 0);
+        assert.equal(a.degenerateQuadCount, 0);
+        assert.equal(tri.degenerateTriangleCount, 0);
+        assert.equal(a.connectedComponentCount, 1);
+        assert.equal(a.eulerCharacteristic, 2);
+        assert.ok(a.signedVolume > 0.03);
+        assert.ok(tri.groundAlignmentError < 1e-4);
+        assert.equal(res.landmarks?.length, 24);
+        assert.equal(res.weaponGripL.length, 3);
+        assert.equal(res.weaponGripR.length, 3);
+        if (lod === 'npc-low') {
+          assert.equal(tri.selfIntersectionCount, 0, `${lod}/${preset.id} has SI`);
+        }
+
+        const corr = verifyQuadCorrespondence(ref.quadMesh, res.quadMesh);
+        assert.equal(corr.matches, true, `${lod}/${preset.id} broke quad correspondence`);
+        assert.equal(corr.identicalQuads, true);
+        assert.equal(corr.identicalRegions, true);
+        assert.equal(corr.identicalSubTags, true);
+      }
+    }
+
+    const sculpt = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'sculpting-preview',
+    });
+    assert.ok(sculpt.stats.triangleCount >= 100000);
+    assert.equal(sculpt.quadAudit.eulerCharacteristic, 2);
+    assert.equal(sculpt.quadAudit.inconsistentOrientationEdgeCount, 0);
+    assert.equal(sculpt.quadAudit.degenerateQuadCount, 0);
+  });
+
+  it('produces measurable anatomical morph deltas for chest, craniofacial, nose, ear, and hand/foot controls with 1:1 topology', () => {
+    const baseCtrl = createDefaultQuadAnatomyControls('female');
+    const base = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: baseCtrl,
+    });
+    const maxDelta = (a: Float32Array, b: Float32Array) => {
+      let d = 0;
+      for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+      return d;
+    };
+
+    const fullerChest = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: { ...baseCtrl, chest: { ...baseCtrl.chest, volume: 0.95, projection: 0.92 } },
+    });
+    const widerFace = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: {
+        ...baseCtrl,
+        craniofacial: { ...baseCtrl.craniofacial, headWidth: 0.92, jawWidth: 0.88, chinProjection: 0.85 },
+      },
+    });
+    const largerNoseEar = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: {
+        ...baseCtrl,
+        nose: { ...baseCtrl.nose, projection: 0.95, width: 0.88 },
+        ear: { ...baseCtrl.ear, size: 0.92, protrusion: 0.90 },
+      },
+    });
+    const posedHands = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: {
+        ...baseCtrl,
+        handFoot: { ...baseCtrl.handFoot, fingerCurl: 0.9, fingerSpread: 0.95, thumbOpposition: 0.9 },
+      },
+    });
+
+    assert.ok(fullerChest.chestMetrics.apexZ > base.chestMetrics.apexZ + 0.008);
+    assert.ok(maxDelta(base.mesh.positions, widerFace.mesh.positions) > 0.006);
+    assert.ok(largerNoseEar.noseMetrics.tipZ > base.noseMetrics.tipZ + 0.004);
+    assert.ok(largerNoseEar.earMetrics.helixX > base.earMetrics.helixX + 0.004);
+    assert.ok(maxDelta(base.mesh.positions, posedHands.mesh.positions) > 0.008);
+
+    for (const c of [fullerChest, widerFace, largerNoseEar, posedHands]) {
+      assert.equal(verifyQuadCorrespondence(base.quadMesh, c.quadMesh).matches, true);
+      assert.equal(c.quadAudit.eulerCharacteristic, 2);
+      assert.equal(c.quadAudit.inconsistentOrientationEdgeCount, 0);
+    }
+  });
+
+  it('maps legacy HTML 0..100 sliders cleanly and routes DualCharacterEngineRouter with m02.5 fallback intact', () => {
+    const mapped = mapLegacyHtmlSlidersToControls({
+      chest: 80,
+      bRound: 75,
+      jaw: 60,
+      brow: 65,
+      ear: 55,
+      curl: 40,
+      splay: 30,
+    });
+    assert.ok(Math.abs(mapped.chest.volume - 0.8) < 1e-6);
+    assert.ok(Math.abs(mapped.chest.shape - 0.75) < 1e-6);
+    assert.ok(Math.abs(mapped.craniofacial.jawWidth - 0.6) < 1e-6);
+    assert.ok(Math.abs(mapped.craniofacial.browProminence - 0.65) < 1e-6);
+    assert.ok(Math.abs(mapped.ear.size - 0.55) < 1e-6);
+    assert.ok(Math.abs(mapped.handFoot.fingerCurl - 0.4) < 1e-6);
+    assert.ok(Math.abs(mapped.handFoot.fingerSpread - 0.3) < 1e-6);
+
+    const def = createCharacterDefinitionFromPreset('masculine-athletic', {
+      headProportions: {
+        headScale: 1.0,
+        craniumWidthRatio: 0.84,
+        jawTaper: 0.35,
+        headWidth: 0.62,
+        noseProjection: 0.72,
+      },
+    });
+    const quadParams = mapDefinitionToQuadBodyParams(def, { lodProfile: 'player-medium' });
+    assert.ok(Math.abs(quadParams.quadControls!.craniofacial!.headWidth! - 0.62) < 1e-6);
+    assert.ok(Math.abs(quadParams.quadControls!.nose!.projection! - 0.72) < 1e-6);
+
+    const router = new DualCharacterEngineRouter();
+    const resM042 = router.generate('procedural-mesh', def, { lodProfile: 'npc-low' });
+    const resM025 = router.generate('procedural-mesh', def, {
+      engineVersion: 'm02.5',
+      lodProfile: 'npc-low',
+    });
+    const resVoxel = router.generate('voxel', def);
+
+    assert.equal((resM042 as { engineVersion?: string }).engineVersion, 'm04.2-quad');
+    assert.equal((resM025 as { engineVersion?: string }).engineVersion, undefined);
+    assert.equal(resM025.stats.isWatertight, true);
+    assert.equal(resVoxel.stats.engineId, 'voxel');
+  });
+
+  it('survives extreme and seeded randomized M04.2 parameter combinations with finite grounded Euler=2 output', () => {
+    const rng = new SeededRng(4242);
+    for (let i = 0; i < 6; i++) {
+      const sex = i % 2 === 0 ? 'male' : 'female';
+      const presetId = sex === 'male' ? 'masculine-average' : 'feminine-average';
+      const res = generateQuadProceduralBody({
+        presetId,
+        lodProfile: 'player-medium',
+        totalHeightMetres: 1.50 + rng.next() * 0.56,
+        muscularity: rng.next(),
+        bodyFat: rng.next(),
+        quadControls: {
+          armAbductionDeg: 14 + rng.next() * 16,
+          gluteVolume: rng.next(),
+          chest: {
+            volume: rng.next(),
+            projection: rng.next(),
+            shape: rng.next(),
+            verticalPosition: rng.next(),
+            upperFullness: rng.next(),
+            lowerFullness: rng.next(),
+            pectoralDefinition: rng.next(),
+          },
+          craniofacial: {
+            headWidth: rng.next(),
+            headDepth: rng.next(),
+            jawWidth: rng.next(),
+            chinProjection: rng.next(),
+            browProminence: rng.next(),
+            cheekboneWidth: rng.next(),
+            facialFullness: rng.next(),
+          },
+          nose: {
+            projection: rng.next(),
+            width: rng.next(),
+            length: rng.next(),
+            bridgeHeight: rng.next(),
+            tipTilt: rng.next(),
+          },
+          ear: {
+            size: rng.next(),
+            protrusion: rng.next(),
+            tilt: rng.next(),
+            lobeLength: rng.next(),
+          },
+          handFoot: {
+            palmWidth: rng.next(),
+            fingerLengthScale: rng.next(),
+            fingerCurl: rng.next(),
+            fingerSpread: rng.next(),
+            thumbOpposition: rng.next(),
+            toeCurl: rng.next(),
+            toeSpread: rng.next(),
+          },
+        },
+      });
+      assert.equal(res.quadAudit.isWatertight, true);
+      assert.equal(res.quadAudit.inconsistentOrientationEdgeCount, 0);
+      assert.equal(res.quadAudit.eulerCharacteristic, 2);
+      assert.equal(res.quadAudit.degenerateQuadCount, 0);
+      assert.ok(Math.abs(res.mesh.bounds.min[1]) < 1e-4);
+    }
+  });
+
+  it('projects C² v21 Head & Torso SDF cleanly with baked normals, 1:1 correspondence, and Euler=2 topology', () => {
+    const baseCtrl = createDefaultQuadAnatomyControls('female');
+    const off = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: {
+        ...baseCtrl,
+        v21Sculpt: { ...baseCtrl.v21Sculpt, enabled: false },
+      },
+    });
+    const on = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'player-medium',
+      quadControls: {
+        ...baseCtrl,
+        v21Sculpt: {
+          ...baseCtrl.v21Sculpt,
+          enabled: true,
+          headStrength: 1.0,
+          torsoStrength: 1.0,
+          normalTransfer: 0.85,
+        },
+      },
+    });
+
+    assert.equal(off.v21Metrics?.enabled, false);
+    assert.equal(on.v21Metrics?.enabled, true);
+    assert.ok((on.v21Metrics?.projectedVertexCount ?? 0) > 800);
+    assert.equal(on.quadAudit.isWatertight, true);
+    assert.equal(on.quadAudit.inconsistentOrientationEdgeCount, 0);
+    assert.equal(on.quadAudit.eulerCharacteristic, 2);
+    assert.equal(on.quadAudit.degenerateQuadCount, 0);
+    assert.equal(verifyQuadCorrespondence(off.quadMesh, on.quadMesh).matches, true);
+
+    let maxHeadDelta = 0;
+    let maxTorsoDelta = 0;
+    let maxNormalDiff = 0;
+    const vCount = on.mesh.positions.length / 3;
+    for (let i = 0; i < vCount; i++) {
+      const reg = on.quadMesh.regionIds[i];
+      const d = Math.hypot(
+        on.mesh.positions[i * 3] - off.mesh.positions[i * 3],
+        on.mesh.positions[i * 3 + 1] - off.mesh.positions[i * 3 + 1],
+        on.mesh.positions[i * 3 + 2] - off.mesh.positions[i * 3 + 2]
+      );
+      if (reg === 0) maxHeadDelta = Math.max(maxHeadDelta, d);
+      if (reg === 2 || reg === 3 || reg === 4) maxTorsoDelta = Math.max(maxTorsoDelta, d);
+
+      const nLen = Math.hypot(
+        on.mesh.normals[i * 3],
+        on.mesh.normals[i * 3 + 1],
+        on.mesh.normals[i * 3 + 2]
+      );
+      assert.ok(nLen > 0.99 && nLen < 1.01, `Non-unit normal at vertex ${i}: ${nLen}`);
+      const nd = Math.hypot(
+        on.mesh.normals[i * 3] - off.mesh.normals[i * 3],
+        on.mesh.normals[i * 3 + 1] - off.mesh.normals[i * 3 + 1],
+        on.mesh.normals[i * 3 + 2] - off.mesh.normals[i * 3 + 2]
+      );
+      maxNormalDiff = Math.max(maxNormalDiff, nd);
+    }
+
+    assert.ok(maxHeadDelta > 0.008, `Expected measurable v21 head delta, got ${maxHeadDelta}`);
+    assert.ok(maxTorsoDelta > 0.010, `Expected measurable v21 torso delta, got ${maxTorsoDelta}`);
+    assert.ok(maxNormalDiff > 0.15, `Expected measurable v21 normal bake delta, got ${maxNormalDiff}`);
+  });
+});
+
+describe('Procedural PBR Skin Layer', () => {
+  it('generates finite multi-zone SSS/vascular skin colors distinct from raw base tone', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'feminine-athletic',
+      lodProfile: 'player-medium',
+    });
+    const skinColors = computeAnatomicalSkinColors(res.mesh, res.landmarks);
+    const vCount = res.mesh.positions.length / 3;
+    assert.equal(skinColors.length, vCount * 3);
+
+    let maxDelta = 0;
+    let totalDelta = 0;
+    for (let i = 0; i < skinColors.length; i++) {
+      assert.ok(Number.isFinite(skinColors[i]), `Non-finite skin color at ${i}`);
+      assert.ok(skinColors[i] >= 0 && skinColors[i] <= 1, `Out-of-range skin color ${skinColors[i]}`);
+      if (res.mesh.colors) {
+        const d = Math.abs(skinColors[i] - res.mesh.colors[i]);
+        if (d > maxDelta) maxDelta = d;
+        totalDelta += d;
+      }
+    }
+    assert.ok(maxDelta > 0.04, `Expected noticeable regional skin variation, got maxDelta=${maxDelta}`);
+    assert.ok(totalDelta / skinColors.length > 0.005, 'Expected widespread subtle tonal shading');
+  });
+
+  it('synthesizes seamless RGBA dermal micro-normal and roughness DataTextures with clean disposal', () => {
+    const texSet = createProceduralSkinTextures(64);
+    try {
+      const micro = texSet.microMap.image.data as Uint8Array;
+      const normal = texSet.normalMap.image.data as Uint8Array;
+      const rough = texSet.roughnessMap.image.data as Uint8Array;
+      assert.equal(micro.length, 64 * 64 * 4);
+      assert.equal(normal.length, 64 * 64 * 4);
+      assert.equal(rough.length, 64 * 64 * 4);
+
+      let minRough = 255;
+      let maxRough = 0;
+      for (let i = 0; i < 64 * 64; i++) {
+        const o = i * 4;
+        const rVal = rough[o + 1];
+        if (rVal < minRough) minRough = rVal;
+        if (rVal > maxRough) maxRough = rVal;
+
+        const nx = normal[o] / 127.5 - 1;
+        const ny = normal[o + 1] / 127.5 - 1;
+        const nz = normal[o + 2] / 127.5 - 1;
+        const len = Math.hypot(nx, ny, nz);
+        assert.ok(len > 0.9 && len < 1.1, `Invalid normal length ${len}`);
+        assert.ok(nz > 0.4, `Tangent-space normal Z should face outward, got ${nz}`);
+      }
+      assert.ok(minRough >= 100 && maxRough <= 205, `Roughness byte range [${minRough}, ${maxRough}] out of natural skin band`);
+      assert.ok(maxRough - minRough >= 20, 'Roughness map should exhibit meaningful pore/ridge variation');
+    } finally {
+      texSet.dispose();
+    }
+  });
+
+  it('patches MeshPhysicalMaterial without undeclared variables before normal and metalness definitions', () => {
+    const texSet = createProceduralSkinTextures(32);
+    try {
+      const mat = new THREE.MeshPhysicalMaterial({ color: 0xbf8b63 });
+      applyTriplanarSkinShader(mat, texSet, { characterHeight: 1.72 });
+      assert.ok(typeof mat.onBeforeCompile === 'function');
+      assert.ok(typeof mat.customProgramCacheKey === 'function');
+      assert.ok(mat.customProgramCacheKey().includes('rpgforge-skin-triplanar-v4'));
+
+      // Assemble mock shader using Three.js ShaderLib
+      const shader = {
+        uniforms: {} as Record<string, { value: unknown }>,
+        vertexShader: THREE.ShaderLib.physical.vertexShader,
+        fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+      };
+      mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+
+      assert.ok(shader.uniforms.uSkinMicroMap);
+      assert.ok(shader.uniforms.uSkinTileScale);
+
+      // Verify that normal and metalnessFactor appear before the SSS dot(normal, ...) computation
+      const normalDefIdx = shader.fragmentShader.indexOf('#include <normal_fragment_begin>');
+      const metalnessDefIdx = shader.fragmentShader.indexOf('#include <metalnessmap_fragment>');
+      const sssIdx = shader.fragmentShader.indexOf('vSkinSssFringe');
+
+      assert.ok(normalDefIdx !== -1, 'Shader should contain normal_fragment_begin');
+      assert.ok(metalnessDefIdx !== -1, 'Shader should contain metalnessmap_fragment');
+      assert.ok(sssIdx !== -1, 'Shader should contain SSS fringe calculation');
+      assert.ok(normalDefIdx < sssIdx, 'normal must be declared BEFORE SSS calculation');
+      assert.ok(metalnessDefIdx < sssIdx, 'metalnessFactor must be declared BEFORE SSS calculation');
+    } finally {
+      texSet.dispose();
+    }
+  });
+});
+
+
+
+
+

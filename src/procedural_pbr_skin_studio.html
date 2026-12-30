@@ -1,0 +1,2170 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Procedural PBR Skin Texture Studio</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter & JetBrains Mono Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        /* Fallback dark studio styling to prevent any white flash */
+        :root {
+            color-scheme: dark;
+        }
+        html, body {
+            background-color: #020617;
+            color: #e2e8f0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+        }
+
+        /* Polished range sliders with live JS-driven amber progress fill */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 9999px;
+            background: #1e293b;
+            outline: none;
+            transition: background 0.12s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 9999px;
+            background: #f59e0b;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28), 0 2px 6px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+            transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.16);
+            background: #fbbf24;
+            box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.35), 0 2px 8px rgba(0, 0, 0, 0.6);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 15px;
+            height: 15px;
+            border-radius: 9999px;
+            background: #f59e0b;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28);
+            cursor: pointer;
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+
+        /* Subtle dark scrollbars */
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #020617;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+
+        /* Studio viewport subtle radial vignette */
+        .viewport-vignette {
+            background: radial-gradient(circle at 50% 48%, rgba(30, 41, 59, 0.16) 0%, rgba(2, 6, 23, 0.0) 58%, rgba(2, 6, 23, 0.55) 100%);
+        }
+
+        /* Smooth canvas transitions */
+        .fade-canvas {
+            transition: opacity 0.22s ease;
+        }
+
+        /* Magnifier loupe ring with precision crosshair */
+        #loupeRing {
+            pointer-events: none;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72), inset 0 0 0 2px rgba(245, 158, 11, 0.8);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col selection:bg-amber-500/30">
+
+    <!-- Top Application Header -->
+    <header class="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
+        <div class="max-w-[1680px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand & Live Synthesis Status -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+                    <svg class="w-5 h-5 text-slate-950" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-base font-semibold text-white leading-tight tracking-tight">
+                            Procedural PBR Skin Studio
+                        </h1>
+                        <span class="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[10px] font-mono text-amber-400/90">
+                            Seed 42 Default
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-2 text-[11px] text-slate-400">
+                        <span id="statusDot" class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <span id="statusText">Initializing 1024×1024 Seamless PBR Epidermis…</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- View Mode Switcher -->
+            <div class="flex items-center bg-slate-900/95 border border-slate-800 rounded-xl p-1 gap-1 shadow-inner">
+                <button id="tab3D" type="button" title="Shortcut: 1" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-amber-500 text-slate-950 shadow">
+                    3D PBR View
+                </button>
+                <button id="tab2D" type="button" title="Shortcut: 2" class="px-3 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white">
+                    2D Channel
+                </button>
+                <button id="tabAll" type="button" title="Shortcut: 3" class="px-3 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white">
+                    All 7 Maps
+                </button>
+            </div>
+
+            <!-- Resolution & Export Controls -->
+            <div class="flex items-center gap-2">
+                <select id="paramResolution" aria-label="Texture Resolution" class="bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-200 text-xs font-mono rounded-xl px-2.5 py-2 outline-none focus:border-amber-500 transition cursor-pointer">
+                    <option value="512">512 × 512 (Fast)</option>
+                    <option value="1024" selected>1024 × 1024 (Crisp)</option>
+                    <option value="2048">2048 × 2048 (2K Ultra)</option>
+                </select>
+                <button id="btnCopyConfig" type="button" title="Copy current parameter JSON" class="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 transition">
+                    <svg class="w-4 h-4 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                    </svg>
+                </button>
+                <button id="btnDownloadActive" type="button" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                    </svg>
+                    <span class="hidden sm:inline">Save Map</span>
+                </button>
+                <button id="btnDownloadAll" type="button" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 transition">
+                    Export 7 PNGs
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1680px] w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- Left / Center Stage (Viewport + 7-Channel Filmstrip) -->
+        <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-3">
+
+            <!-- Main Interactive Stage -->
+            <div class="relative rounded-2xl border border-slate-800/90 bg-slate-950 overflow-hidden shadow-2xl min-h-[430px] sm:min-h-[540px] lg:h-[635px] flex flex-col">
+
+                <!-- 1. 3D PBR VIEWPORT -->
+                <div id="view3D" class="relative w-full h-full flex-1 flex flex-col">
+                    <div id="threeContainer" class="w-full h-full min-h-[430px] sm:min-h-[540px] cursor-grab active:cursor-grabbing"></div>
+                    <!-- Subtle non-blocking vignette overlay for studio depth -->
+                    <div class="viewport-vignette pointer-events-none absolute inset-0"></div>
+
+                    <!-- Top Mesh Selector & Camera Overlay -->
+                    <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                        <div class="flex flex-wrap items-center gap-1 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl p-1 pointer-events-auto shadow-lg">
+                            <button type="button" data-mesh="swatch" class="mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition">Swatch Card</button>
+                            <button type="button" data-mesh="sphere" class="mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950 transition">Sphere</button>
+                            <button type="button" data-mesh="plane" class="mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition">Flat Plane</button>
+                            <button type="button" data-mesh="torus" class="mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition">Torus Knot</button>
+                            <button type="button" data-mesh="cylinder" class="mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition">Cylinder</button>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 pointer-events-auto">
+                            <button id="btnAutoRotate" type="button" title="Shortcut: Space" class="px-2.5 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-300 transition shadow-lg">
+                                Auto-Spin: Off
+                            </button>
+                            <button id="btnResetCam" type="button" title="Shortcut: R" class="px-2.5 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-300 transition shadow-lg">
+                                Reset View
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Interactive Hint & Live Parameter Pill -->
+                    <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+                        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/80 backdrop-blur-md border border-slate-800/80 text-[11px] text-slate-400">
+                            <span>Drag to orbit • Scroll / Pinch to zoom • Double-click any slider to reset</span>
+                        </div>
+                        <div id="liveMetricsPill" class="ml-auto px-2.5 py-1.5 rounded-xl bg-slate-950/80 backdrop-blur-md border border-slate-800/80 text-[10px] font-mono text-slate-400">
+                            Scale 2.0× • Norm 0.60 • Diff 14% • Seed 42
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 2D SINGLE CHANNEL INSPECTOR -->
+                <div id="view2D" class="hidden relative w-full h-full flex-1 flex flex-col bg-slate-950">
+                    <!-- 2D Toolbar -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800/90 bg-slate-900/50">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span id="active2DTitle" class="text-xs font-semibold text-white shrink-0">Diffuse (Albedo)</span>
+                            <span id="active2DDesc" class="text-[11px] text-slate-400 truncate hidden sm:inline">— Soft PBR living skin tone with subtle chromophore variation</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button id="btnToggleTile" type="button" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-medium text-slate-300 hover:border-amber-500/60 transition">
+                                Tile: 1×1
+                            </button>
+                            <button id="btnToggleLoupe" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/50 text-[11px] font-medium text-amber-300 transition">
+                                Loupe: 3×
+                            </button>
+                        </div>
+                    </div>
+                    <!-- 2D Canvas Stage -->
+                    <div id="stage2D" class="relative flex-1 flex items-center justify-center p-4 overflow-hidden bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px]">
+                        <canvas id="canvas2D" class="fade-canvas max-w-full max-h-[530px] aspect-square rounded-xl border border-slate-800 shadow-2xl cursor-crosshair"></canvas>
+                        <!-- Magnifier Loupe -->
+                        <div id="loupeRing" class="hidden absolute w-44 h-44 rounded-full overflow-hidden border-2 border-amber-400/90 bg-slate-950 z-20">
+                            <canvas id="loupeCanvas" width="176" height="176" class="w-full h-full block"></canvas>
+                            <!-- Center precision dot -->
+                            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                <div class="w-1.5 h-1.5 rounded-full bg-amber-400/90 ring-2 ring-slate-950/80"></div>
+                            </div>
+                        </div>
+                        <!-- Live Pixel Sample Readout -->
+                        <div id="pixelReadout" class="hidden absolute bottom-3 right-3 px-2.5 py-1.5 rounded-xl bg-slate-950/90 backdrop-blur-md border border-slate-800 text-[10px] font-mono text-slate-300 pointer-events-none">
+                            UV(0.50, 0.50) • RGB(218, 188, 168)
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. ALL 7 MAPS GRID VIEW -->
+                <div id="viewAll" class="hidden w-full h-full flex-1 p-4 overflow-y-auto bg-slate-950">
+                    <div id="allGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+                        <!-- Dynamically populated -->
+                    </div>
+                </div>
+
+                <!-- Busy / Generating Overlay -->
+                <div id="busyOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
+                    <div class="px-4 py-2.5 rounded-xl bg-slate-900/95 border border-slate-700 shadow-2xl flex items-center gap-2.5">
+                        <div class="w-4 h-4 rounded-full border-2 border-amber-400 border-t-transparent animate-spin"></div>
+                        <span class="text-xs font-medium text-slate-200">Synthesizing 7 PBR Epidermis Maps…</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom 7-Channel Filmstrip -->
+            <div class="rounded-2xl border border-slate-800/90 bg-slate-950/90 p-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2 px-1 mb-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">PBR Texture Channels</span>
+                    <span id="pixelDensityHint" class="text-[11px] font-mono text-slate-400">~4.3 px / facet</span>
+                </div>
+                <div id="mapStrip" class="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                    <!-- Dynamically populated -->
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Control Sidebar -->
+        <aside class="lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-800/90 bg-slate-950/95 p-4 space-y-5 lg:max-h-[770px] lg:overflow-y-auto">
+
+            <!-- Section 1: Base Complexion & Fantasy Presets -->
+            <div class="space-y-3 pb-4 border-b border-slate-800/80">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Base Complexion</h2>
+                    <span id="profileBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Macro Reference</span>
+                </div>
+
+                <!-- Color Picker + RGB Readout -->
+                <div class="flex items-center gap-2.5 bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+                    <input id="paramColor" type="color" value="#dabca8" class="w-9 h-9 rounded-lg border-0 bg-transparent cursor-pointer shrink-0">
+                    <div class="min-w-0 flex-1">
+                        <div id="rgbReadout" class="text-xs font-mono text-slate-200 truncate">RGB(218, 188, 168)</div>
+                        <div id="hexReadout" class="text-[11px] font-mono text-slate-500 truncate">#dabca8</div>
+                    </div>
+                    <span id="adjustedSwatch" title="Luminosity-adjusted skin color" class="hidden w-7 h-7 rounded-lg border border-white/20 shadow-inner shrink-0 transition-colors" style="background-color:#dabca8"></span>
+                </div>
+
+                <!-- Human Skin Presets -->
+                <div>
+                    <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Human Tones</div>
+                    <div class="grid grid-cols-4 gap-1.5">
+                        <button type="button" data-color="#dabca8" data-profile="human" data-label="Macro Reference" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-amber-500/60 hover:border-amber-400 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:#dabca8"></span>
+                            <span class="text-[10px] text-slate-300 truncate w-full text-center">Natural</span>
+                        </button>
+                        <button type="button" data-color="#eed4c4" data-profile="human" data-label="Fair Peach" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:#eed4c4"></span>
+                            <span class="text-[10px] text-slate-400 group-hover:text-slate-200 truncate w-full text-center">Fair</span>
+                        </button>
+                        <button type="button" data-color="#c69674" data-profile="human" data-label="Warm Tan" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:#c69674"></span>
+                            <span class="text-[10px] text-slate-400 group-hover:text-slate-200 truncate w-full text-center">Warm Tan</span>
+                        </button>
+                        <button type="button" data-color="#7c523c" data-profile="human" data-label="Deep Umber" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:#7c523c"></span>
+                            <span class="text-[10px] text-slate-400 group-hover:text-slate-200 truncate w-full text-center">Deep</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Fantasy & Creature Presets -->
+                <div>
+                    <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Fantasy & Creature</div>
+                    <div class="grid grid-cols-4 gap-1.5">
+                        <button type="button" data-color="#f7f9fc" data-profile="elf" data-label="Elf Pure White" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-sky-300/70 transition">
+                            <span class="w-6 h-6 rounded-full border border-slate-500/60 shadow-inner" style="background:radial-gradient(circle at 35% 35%, #ffffff, #e6eef8)"></span>
+                            <span class="text-[10px] text-slate-300 truncate w-full text-center">Elf White</span>
+                        </button>
+                        <button type="button" data-color="#6f9c58" data-profile="green" data-label="Green Skin" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-400/70 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:radial-gradient(circle at 35% 35%, #84b46b, #527a3f)"></span>
+                            <span class="text-[10px] text-slate-300 truncate w-full text-center">Green</span>
+                        </button>
+                        <button type="button" data-color="#5d94c8" data-profile="blue" data-label="Blue Skin" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-400/70 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:radial-gradient(circle at 35% 35%, #76afe2, #4374a6)"></span>
+                            <span class="text-[10px] text-slate-300 truncate w-full text-center">Blue</span>
+                        </button>
+                        <button type="button" data-color="#a82824" data-profile="demon" data-label="Red Demon" class="skin-preset group flex flex-col items-center gap-1 p-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-red-500/70 transition">
+                            <span class="w-6 h-6 rounded-full border border-white/20 shadow-inner" style="background:radial-gradient(circle at 35% 35%, #ca3832, #7a1916)"></span>
+                            <span class="text-[10px] text-slate-300 truncate w-full text-center">Red Demon</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Skin Color Luminosity (Centered at 0% = Base Color) -->
+                <div class="pt-1">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Color Luminosity</span>
+                        <span id="valLuminosity" class="font-mono text-amber-400">0%</span>
+                    </div>
+                    <input id="paramLuminosity" type="range" min="-50" max="50" step="1" value="0" class="w-full cursor-pointer">
+                    <div class="flex items-center justify-between text-[10px] text-slate-500 mt-1 px-0.5">
+                        <span>Darker</span>
+                        <button id="btnResetLum" type="button" class="font-mono text-slate-400 hover:text-amber-400 transition">0% (Base)</button>
+                        <span>Lighter</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 2: Surface Presets & Micro-Detail -->
+            <div class="space-y-4 pb-4 border-b border-slate-800/80">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Micro-Detail & Scale</h2>
+                    <span class="text-[10px] text-slate-500">Dbl-click resets</span>
+                </div>
+
+                <!-- Surface Realism Presets -->
+                <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" data-surface="realistic" class="surface-preset py-1.5 px-2 rounded-xl bg-amber-500/15 border border-amber-500/50 text-[11px] font-semibold text-amber-300 transition text-center">
+                        Realistic (Default)
+                    </button>
+                    <button type="button" data-surface="macro" class="surface-preset py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition text-center">
+                        Macro Close-Up
+                    </button>
+                    <button type="button" data-surface="porcelain" class="surface-preset py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition text-center">
+                        Porcelain Fine
+                    </button>
+                    <button type="button" data-surface="weathered" class="surface-preset py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition text-center">
+                        Weathered / Dry
+                    </button>
+                </div>
+
+                <!-- Detail Scale (Default: 2.0×) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Detail Scale (2× Base)</span>
+                        <span id="valScale" class="font-mono text-amber-400">2.0×</span>
+                    </div>
+                    <input id="paramScale" type="range" min="0.5" max="2.5" step="0.1" value="2.0" class="w-full cursor-pointer">
+                    <div class="grid grid-cols-4 gap-1.5 mt-2">
+                        <button type="button" data-zoom="0.5" class="zoom-preset py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 transition">0.5× Macro</button>
+                        <button type="button" data-zoom="1.0" class="zoom-preset py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 transition">1.0× Base</button>
+                        <button type="button" data-zoom="1.5" class="zoom-preset py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 transition">1.5× Fine</button>
+                        <button type="button" data-zoom="2.0" class="zoom-preset py-1 rounded-lg bg-amber-500/15 border border-amber-500/50 text-[11px] font-medium text-amber-400 transition">2.0× Ultra</button>
+                    </div>
+                </div>
+
+                <!-- Diffuse Contrast / Baked Detail Strength (Default: 14%) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Diffuse Detail Strength</span>
+                        <span id="valDiffuse" class="font-mono text-amber-400">14%</span>
+                    </div>
+                    <input id="paramDiffuse" type="range" min="0.0" max="1.0" step="0.02" value="0.14" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Normal Relief (Default: 0.60) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Normal Relief (3×3 Scharr)</span>
+                        <span id="valNormal" class="font-mono text-amber-400">0.60</span>
+                    </div>
+                    <input id="paramNormal" type="range" min="0.10" max="4.50" step="0.05" value="0.60" class="w-full cursor-pointer">
+                </div>
+
+                <!-- V-Furrow Width (Default: 0.06) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">V-Furrow Width</span>
+                        <span id="valFurrow" class="font-mono text-amber-400">0.06</span>
+                    </div>
+                    <input id="paramFurrow" type="range" min="0.03" max="0.28" step="0.01" value="0.06" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Tension Stretch (Default: 1.02×) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Tension Stretch (Langer)</span>
+                        <span id="valAniso" class="font-mono text-amber-400">1.02×</span>
+                    </div>
+                    <input id="paramAniso" type="range" min="1.00" max="1.65" step="0.02" value="1.02" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Langer Macro Folds (Default: 34%) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Langer Macro Folds</span>
+                        <span id="valFolds" class="font-mono text-amber-400">34%</span>
+                    </div>
+                    <input id="paramFolds" type="range" min="0.0" max="1.0" step="0.02" value="0.34" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Organic Domain Warp (Default: 0.18) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Organic Warp</span>
+                        <span id="valWarp" class="font-mono text-amber-400">0.18</span>
+                    </div>
+                    <input id="paramWarp" type="range" min="0.0" max="0.60" step="0.02" value="0.18" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Junction Pores (Default: 18%) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Junction Pores</span>
+                        <span id="valPores" class="font-mono text-amber-400">18%</span>
+                    </div>
+                    <input id="paramPores" type="range" min="0.0" max="0.80" step="0.02" value="0.18" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Smoothness Base (Default: 68) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Smoothness / Sebum</span>
+                        <span id="valSmooth" class="font-mono text-amber-400">68</span>
+                    </div>
+                    <input id="paramSmooth" type="range" min="25" max="125" step="1" value="68" class="w-full cursor-pointer">
+                </div>
+            </div>
+
+            <!-- Section 3: Studio Lighting & Seed -->
+            <div class="space-y-4">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Studio Lighting & Seed</h2>
+
+                <!-- Key Light Angle (Default: 56°) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Key Light Angle</span>
+                        <span id="valLightAngle" class="font-mono text-amber-400">56°</span>
+                    </div>
+                    <input id="paramLightAngle" type="range" min="-90" max="90" step="1" value="56" class="w-full cursor-pointer">
+                </div>
+
+                <!-- 3D UV Repeat (Default: 1×) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">3D UV Tile Repeat</span>
+                        <span id="valRepeat" class="font-mono text-amber-400">1×</span>
+                    </div>
+                    <input id="paramRepeat" type="range" min="1" max="4" step="1" value="1" class="w-full cursor-pointer">
+                </div>
+
+                <!-- Random Seed (Default: 42) -->
+                <div class="flex items-center gap-2">
+                    <div class="flex-1">
+                        <label for="paramSeed" class="block text-[11px] text-slate-400 mb-1">Random Seed</label>
+                        <input id="paramSeed" type="number" value="42" min="1" max="99999" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200 outline-none focus:border-amber-500 transition">
+                    </div>
+                    <button id="btnRandomSeed" type="button" class="mt-4 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition">
+                        New Seed
+                    </button>
+                </div>
+
+                <!-- Reset Defaults -->
+                <button id="btnResetParams" type="button" class="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-xs font-medium text-slate-300 hover:text-amber-300 transition">
+                    Reset to Realistic Defaults (Seed 42)
+                </button>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Toast Notification Banner -->
+    <div id="toastBox" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+        <div class="px-4 py-2.5 rounded-xl bg-slate-900/95 border border-amber-500/40 shadow-2xl text-xs font-medium text-amber-200 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="toastMessage">Saved</span>
+        </div>
+    </div>
+
+    <script>
+    (() => {
+        'use strict';
+
+        // =========================================================================
+        // 1. CHANNEL METADATA, DEFAULT REALISTIC PARAMS & SKIN PROFILES
+        // =========================================================================
+        const MAP_DEFS = [
+            { id: 'diffuse',    label: 'Diffuse',    title: 'Diffuse (Albedo)',      desc: 'Clean PBR living skin tone with gentle subsurface chromophore shifts' },
+            { id: 'normal',     label: 'Normal',     title: 'Normal (3×3 Scharr)',   desc: 'Fine tangent-space micro-relief for subtle grazing sebum specular breakup' },
+            { id: 'height',     label: 'Height',     title: 'Height / Bump',         desc: 'Mid-gray elevation field combining 3 rotated seamless Voronoi layers' },
+            { id: 'ao',         label: 'AO',         title: 'Ambient Occlusion',     desc: 'Restrained furrow & junction-pore micro-shadowing' },
+            { id: 'edge',       label: 'Edge',       title: 'Edge / Curvature',      desc: '8-neighbor Laplacian curvature highlighting domes and creases' },
+            { id: 'smoothness', label: 'Smoothness', title: 'Smoothness (Sebum)',    desc: 'Higher specular sheen on convex skin crowns, matte inside grooves' },
+            { id: 'metallic',   label: 'Metallic',   title: 'Metallic (Dielectric)', desc: 'Uniform dark charcoal dielectric map matching reference workflow' }
+        ];
+
+        // Single source of truth for the realistic skin start configuration (Seed 42)
+        const DEFAULT_PARAMS = Object.freeze({
+            size: 1024,
+            seed: 42,
+            colorHex: '#dabca8',
+            luminosity: 0,
+            skinProfile: 'human',
+            grooveScale: 2.0,
+            diffuseStrength: 0.14,
+            normalStrength: 0.60,
+            furrowWidth: 0.06,
+            aniso: 1.02,
+            macroFolds: 0.34,
+            warp: 0.18,
+            poreDepth: 0.18,
+            smoothBase: 68,
+            lightAngle: 56,
+            repeat: 1
+        });
+
+        // Quick surface style presets (preserve current tone & seed unless reset)
+        const SURFACE_PRESETS = {
+            realistic: {
+                label: 'Realistic (Default)',
+                grooveScale: 2.0,
+                diffuseStrength: 0.14,
+                normalStrength: 0.60,
+                furrowWidth: 0.06,
+                aniso: 1.02,
+                macroFolds: 0.34,
+                warp: 0.18,
+                poreDepth: 0.18,
+                smoothBase: 68
+            },
+            macro: {
+                label: 'Macro Close-Up',
+                grooveScale: 1.0,
+                diffuseStrength: 0.35,
+                normalStrength: 2.20,
+                furrowWidth: 0.12,
+                aniso: 1.16,
+                macroFolds: 0.34,
+                warp: 0.24,
+                poreDepth: 0.18,
+                smoothBase: 68
+            },
+            porcelain: {
+                label: 'Porcelain Fine',
+                grooveScale: 2.2,
+                diffuseStrength: 0.08,
+                normalStrength: 0.35,
+                furrowWidth: 0.05,
+                aniso: 1.00,
+                macroFolds: 0.18,
+                warp: 0.14,
+                poreDepth: 0.08,
+                smoothBase: 80
+            },
+            weathered: {
+                label: 'Weathered / Dry',
+                grooveScale: 1.6,
+                diffuseStrength: 0.28,
+                normalStrength: 1.45,
+                furrowWidth: 0.11,
+                aniso: 1.22,
+                macroFolds: 0.62,
+                warp: 0.26,
+                poreDepth: 0.34,
+                smoothBase: 54
+            }
+        };
+
+        const SKIN_PROFILES = {
+            human: {
+                blush:     [  7.5, -2.4, -3.2],
+                depth:     [ -3.4, -4.2, -5.0],
+                sss:       [  4.2,  1.2,  0.2],
+                crown:     [  4.8,  4.2,  3.8],
+                aoFloor:   224.0,
+                rimHex:    0xffcfb3,
+                clearcoat: 0.44,
+                exposure:  0.98
+            },
+            elf: {
+                // Pure luminous alabaster white with cool pearl micro-depth
+                blush:     [  2.4,  2.8,  4.2],
+                depth:     [ -5.8, -5.0, -2.8],
+                sss:       [  1.6,  2.6,  4.6],
+                crown:     [  3.6,  4.0,  4.6],
+                aoFloor:   216.0,
+                rimHex:    0xdceeff,
+                clearcoat: 0.46,
+                exposure:  0.90
+            },
+            green: {
+                // Organic olive-emerald dermis with gentle moss mottling & warm subsurface glow
+                blush:     [ -4.0,  7.4, -2.8],
+                depth:     [ -6.2, -3.4, -4.6],
+                sss:       [  3.4,  5.4, -1.2],
+                crown:     [  4.4,  6.2,  3.6],
+                aoFloor:   218.0,
+                rimHex:    0xb6f28a,
+                clearcoat: 0.45,
+                exposure:  0.99
+            },
+            blue: {
+                // Living frost-azure skin with subtle sapphire veins & ice-cyan scatter
+                blush:     [ -3.0,  2.8,  8.2],
+                depth:     [ -5.2, -4.0, -2.0],
+                sss:       [ -0.8,  4.4,  7.0],
+                crown:     [  3.8,  5.2,  6.8],
+                aoFloor:   218.0,
+                rimHex:    0x99dcff,
+                clearcoat: 0.48,
+                exposure:  0.99
+            },
+            demon: {
+                // Infernal crimson skin with dark-burgundy crevices & ember-scarlet SSS
+                blush:     [ 10.0, -3.2, -3.6],
+                depth:     [ -7.8, -6.8, -6.2],
+                sss:       [ 10.0,  2.8, -1.0],
+                crown:     [  7.2,  3.4,  2.8],
+                aoFloor:   210.0,
+                rimHex:    0xff5a2c,
+                clearcoat: 0.50,
+                exposure:  1.01
+            }
+        };
+
+        const state = {
+            viewMode: '3d',             // '3d' | '2d' | 'all'
+            activeMap: 'diffuse',
+            activeSurface: 'realistic', // 'realistic' | 'macro' | 'porcelain' | 'weathered' | 'custom'
+            tile2D: false,
+            loupeZoom: 3,               // 0 (off) | 3 | 6
+            autoRotate: false,
+            meshType: 'sphere',         // Default to Sphere to showcase curved micro-glints
+            canvases: {},               // Offscreen canvases per map id + 'roughness' + 'clearcoat'
+            params: { ...DEFAULT_PARAMS }
+        };
+
+        // Three.js scene state with damped camera & light interpolation
+        const three = {
+            ok: false,
+            renderer: null,
+            scene: null,
+            camera: null,
+            mesh: null,
+            material: null,
+            keyLight: null,
+            rimLight: null,
+            textures: {},
+            targetRimColor: new THREE.Color(0xffcfb3),
+            targetExposure: 0.98,
+            targetClearcoat: 0.44,
+            // Damped orbit camera framed cleanly for Sphere on load
+            yaw: 0.0,
+            pitch: 0.02,
+            dist: 4.05,
+            targetYaw: 0.0,
+            targetPitch: 0.02,
+            targetDist: 4.05,
+            curLightAngle: DEFAULT_PARAMS.lightAngle,
+            meshScale: 1.0,
+            dragging: false,
+            lastX: 0,
+            lastY: 0,
+            pinchDist: 0,
+            resize: null
+        };
+
+        let genTimer = null;
+        let toastTimer = null;
+
+        // =========================================================================
+        // 2. FAST DETERMINISTIC PRNG & MATH HELPERS
+        // =========================================================================
+        function mulberry32(seed) {
+            let a = seed >>> 0;
+            return function () {
+                a = (a + 0x6D2B79F5) >>> 0;
+                let t = Math.imul(a ^ (a >>> 15), 1 | a);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+        }
+
+        function hexToRgb(hex) {
+            const clean = hex.replace('#', '');
+            const num = parseInt(clean, 16);
+            return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+        }
+
+        function rgbToHex(r, g, b) {
+            return '#' + [r, g, b].map(v => clampByte(v).toString(16).padStart(2, '0')).join('');
+        }
+
+        /**
+         * Adjusts base RGB skin color darker (lum < 0) or lighter (lum > 0)
+         * while preserving neutral whites (Elf) and organic melanin richness (Human/Fantasy).
+         * At lum === 0, returns the exact unmodified base color.
+         */
+        function applyLuminosity(rgb, lum) {
+            if (!lum) return [rgb[0], rgb[1], rgb[2]];
+            const t = Math.min(1.0, Math.abs(lum) / 50.0);
+            if (lum < 0) {
+                const scale = 1.0 - t * 0.72;
+                const gamma = 1.0 + t * 0.32;
+                return [
+                    clampByte(Math.pow(rgb[0] / 255.0, gamma) * scale * 255.0),
+                    clampByte(Math.pow(rgb[1] / 255.0, gamma) * scale * 255.0),
+                    clampByte(Math.pow(rgb[2] / 255.0, gamma) * scale * 255.0)
+                ];
+            } else {
+                const lift = t * 0.50;
+                const gamma = 1.0 / (1.0 + t * 0.85);
+                return [
+                    clampByte((Math.pow(rgb[0] / 255.0, gamma) * (1.0 - lift) + lift) * 255.0),
+                    clampByte((Math.pow(rgb[1] / 255.0, gamma) * (1.0 - lift) + lift) * 255.0),
+                    clampByte((Math.pow(rgb[2] / 255.0, gamma) * (1.0 - lift) + lift) * 255.0)
+                ];
+            }
+        }
+
+        function clampByte(v) {
+            return v < 0 ? 0 : (v > 255 ? 255 : (v + 0.5) | 0);
+        }
+
+        // Soft highlight shoulder so Elf Pure White preserves fine pore depth without clipping
+        function softHighlightClamp(v) {
+            if (v <= 240.0) return clampByte(v);
+            const over = v - 240.0;
+            return clampByte(240.0 + 15.0 * (over / (over + 18.0)));
+        }
+
+        // Exact integer floor division (works cleanly for negative numbers)
+        function floorDiv(n, d) {
+            const rem = ((n % d) + d) % d;
+            return (n - rem) / d;
+        }
+
+        // =========================================================================
+        // 3. SEAMLESS PROCEDURAL GENERATORS (ZERO FABRIC WEAVE)
+        // =========================================================================
+
+        /**
+         * Seamless multi-octave FBM noise with C2 quintic interpolation.
+         */
+        function seamlessFBM(size, octaves, weights, rng) {
+            const out = new Float32Array(size * size);
+            let totalWeight = 0;
+
+            for (let o = 0; o < octaves.length; o++) {
+                const freq = Math.max(2, Math.min(size, octaves[o]));
+                const w = weights[o];
+                totalWeight += w;
+
+                const grid = new Float32Array(freq * freq);
+                for (let i = 0; i < grid.length; i++) {
+                    grid[i] = rng();
+                }
+
+                // Precompute x interpolation tables for speed
+                const ix0Arr = new Int32Array(size);
+                const ix1Arr = new Int32Array(size);
+                const txArr = new Float32Array(size);
+                const scale = freq / size;
+
+                for (let x = 0; x < size; x++) {
+                    const fx = x * scale;
+                    const ix0 = Math.floor(fx);
+                    const t = fx - ix0;
+                    // C2 quintic smoothstep: 6t^5 - 15t^4 + 10t^3
+                    txArr[x] = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+                    ix0Arr[x] = ix0 % freq;
+                    ix1Arr[x] = (ix0 + 1) % freq;
+                }
+
+                for (let y = 0; y < size; y++) {
+                    const fy = y * scale;
+                    const iy0 = Math.floor(fy);
+                    const t = fy - iy0;
+                    const ty = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+                    const row0 = (iy0 % freq) * freq;
+                    const row1 = ((iy0 + 1) % freq) * freq;
+                    const yOff = y * size;
+
+                    for (let x = 0; x < size; x++) {
+                        const x0 = ix0Arr[x];
+                        const x1 = ix1Arr[x];
+                        const tx = txArr[x];
+                        const v00 = grid[row0 + x0];
+                        const v10 = grid[row0 + x1];
+                        const v01 = grid[row1 + x0];
+                        const v11 = grid[row1 + x1];
+                        const a = v00 + (v10 - v00) * tx;
+                        const b = v01 + (v11 - v01) * tx;
+                        out[yOff + x] += (a + (b - a) * ty) * w;
+                    }
+                }
+            }
+
+            // Normalize to [0, 1]
+            let mn = Infinity, mx = -Infinity;
+            for (let i = 0; i < out.length; i++) {
+                const v = out[i] / (totalWeight || 1);
+                out[i] = v;
+                if (v < mn) mn = v;
+                if (v > mx) mx = v;
+            }
+            const span = mx - mn || 1;
+            for (let i = 0; i < out.length; i++) {
+                out[i] = (out[i] - mn) / span;
+            }
+            return out;
+        }
+
+        /**
+         * 100% Mathematically Seamless Rotated & Anisotropic Voronoi Epidermis Layer.
+         * Uses an integer lattice matrix M = [[a1, a2], [b1, b2]] so shifts by (u+1) or (v+1)
+         * map to exact integer lattice shifts, eliminating grid alignment & cloth-weave artifacts.
+         * Returns { groove, dome, junction } Float32Arrays.
+         */
+        function seamlessRotatedVoronoi(size, cells, angleRad, aniso, furrowWidth, warpAmt, warpX, warpY, seed) {
+            const c = Math.cos(angleRad);
+            const s = Math.sin(angleRad);
+
+            // Integer lattice matrix guarantees exact periodic wrapping on [0,1)^2
+            let a1 = Math.round(cells * c);
+            let b1 = Math.round(cells * s);
+            let a2 = Math.round(-cells * aniso * s);
+            let b2 = Math.round(cells * aniso * c);
+
+            let det = a1 * b2 - a2 * b1;
+            if (det === 0) {
+                a1 = Math.max(4, Math.round(cells));
+                b1 = 0;
+                a2 = 0;
+                b2 = Math.max(4, Math.round(cells * aniso));
+                det = a1 * b2;
+            }
+            if (det < 0) {
+                a2 = -a2;
+                b2 = -b2;
+                det = -det;
+            }
+
+            const total = size * size;
+            const groove = new Float32Array(total);
+            const dome = new Float32Array(total);
+            const junction = new Float32Array(total);
+
+            const invSize = 1.0 / size;
+            const invFurrow = 1.0 / Math.max(0.03, furrowWidth);
+            const seedMix = Math.imul((seed | 0) ^ 0x9e3779b9, 2246822519);
+            const warpScale = warpAmt * 1.45;
+
+            for (let y = 0; y < size; y++) {
+                const v = y * invSize;
+                const rowOff = y * size;
+                const pBase = a2 * v;
+                const qBase = b2 * v;
+
+                for (let x = 0; x < size; x++) {
+                    const idx = rowOff + x;
+                    const u = x * invSize;
+
+                    // Seamless organic domain warp
+                    const p = a1 * u + pBase + (warpX[idx] - 0.5) * warpScale;
+                    const q = b1 * u + qBase + (warpY[idx] - 0.5) * warpScale;
+
+                    const ip = Math.floor(p);
+                    const iq = Math.floor(q);
+
+                    let d1 = 1e9;
+                    let d2 = 1e9;
+                    let d3 = 1e9;
+
+                    // Search 3x3 integer lattice neighborhood
+                    for (let dq = -1; dq <= 1; dq++) {
+                        const nq = iq + dq;
+                        for (let dp = -1; dp <= 1; dp++) {
+                            const np = ip + dp;
+
+                            // Map (np, nq) into canonical periodic fundamental domain
+                            const su = floorDiv(b2 * np - a2 * nq, det);
+                            const sv = floorDiv(-b1 * np + a1 * nq, det);
+                            const cx = np - su * a1 - sv * a2;
+                            const cy = nq - su * b1 - sv * b2;
+
+                            // Fast 32-bit deterministic hash for cell feature point
+                            let h = Math.imul(cx, 374761393) ^ Math.imul(cy, 668265263) ^ seedMix;
+                            h = Math.imul(h ^ (h >>> 13), 1274126177);
+                            h = h ^ (h >>> 16);
+
+                            const fx = np + 0.06 + ((h & 0xffff) * (0.88 / 65535.0));
+                            const fy = nq + 0.06 + (((h >>> 16) & 0xffff) * (0.88 / 65535.0));
+
+                            const dx = fx - p;
+                            const dy = fy - q;
+                            const distSq = dx * dx + dy * dy;
+
+                            if (distSq < d1) {
+                                d3 = d2;
+                                d2 = d1;
+                                d1 = distSq;
+                            } else if (distSq < d2) {
+                                d3 = d2;
+                                d2 = distSq;
+                            } else if (distSq < d3) {
+                                d3 = distSq;
+                            }
+                        }
+                    }
+
+                    const r1 = Math.sqrt(d1);
+                    const r2 = Math.sqrt(d2);
+                    const r3 = Math.sqrt(d3);
+
+                    // Crisp V-incised groove (0 at boundary, smoothly rises toward 1)
+                    const edge = r2 - r1;
+                    groove[idx] = 1.0 - Math.exp(-edge * invFurrow);
+
+                    // Smooth plump waxy dome across cell interior
+                    const dVal = 1.0 - d1 * 1.08;
+                    dome[idx] = dVal > 0.0 ? dVal : 0.0;
+
+                    // Follicular pores sit selectively at 3-way furrow intersections
+                    const j = 1.0 - (r3 - r1) * 7.2;
+                    junction[idx] = j > 0.0 ? j * j : 0.0;
+                }
+            }
+
+            return { groove, dome, junction };
+        }
+
+        // =========================================================================
+        // 4. MASTER 7-CHANNEL PBR SKIN MAP GENERATOR
+        // =========================================================================
+        function ensureOffscreenCanvas(id, size) {
+            let c = state.canvases[id];
+            if (!c) {
+                c = document.createElement('canvas');
+                state.canvases[id] = c;
+            }
+            if (c.width !== size || c.height !== size) {
+                c.width = size;
+                c.height = size;
+            }
+            return c;
+        }
+
+        function scheduleGenerate(immediate = false) {
+            if (genTimer) clearTimeout(genTimer);
+            const delay = immediate ? 16 : (state.params.size >= 2048 ? 220 : 75);
+            genTimer = setTimeout(generateAllMaps, delay);
+        }
+
+        function updateLiveMetricsPill() {
+            const p = state.params;
+            const pill = document.getElementById('liveMetricsPill');
+            if (pill) {
+                pill.textContent = `Scale ${p.grooveScale.toFixed(1)}× • Norm ${p.normalStrength.toFixed(2)} • Diff ${Math.round(p.diffuseStrength * 100)}% • Seed ${p.seed}`;
+            }
+        }
+
+        function generateAllMaps() {
+            const busy = document.getElementById('busyOverlay');
+            const dot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+
+            busy.classList.remove('hidden');
+            dot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+            statusText.textContent = `Synthesizing ${state.params.size}×${state.params.size} PBR maps…`;
+            updateLiveMetricsPill();
+
+            // Yield one frame so the spinner renders smoothly before CPU synthesis
+            requestAnimationFrame(() => {
+                setTimeout(() => {
+                    const t0 = performance.now();
+                    try {
+                        const cfg = state.params;
+                        const size = cfg.size;
+                        const total = size * size;
+                        const rng = mulberry32(cfg.seed);
+                        const profile = SKIN_PROFILES[cfg.skinProfile] || SKIN_PROFILES.human;
+                        const [baseR, baseG, baseB] = applyLuminosity(hexToRgb(cfg.colorHex), cfg.luminosity);
+
+                        // Sync target 3D atmosphere for selected skin profile
+                        three.targetRimColor.setHex(profile.rimHex);
+                        three.targetExposure = profile.exposure;
+                        three.targetClearcoat = profile.clearcoat;
+
+                        // 1. Low-frequency organic domain-warp fields
+                        const warpX = seamlessFBM(size, [6, 16, 36], [0.55, 0.30, 0.15], rng);
+                        const warpY = seamlessFBM(size, [6, 16, 36], [0.55, 0.30, 0.15], rng);
+
+                        // 2. Three mutually-rotated seamless Voronoi epidermal layers
+                        const primaryCells = Math.max(24, Math.round(118 * cfg.grooveScale));
+                        const secondaryCells = Math.min(Math.round(size * 0.28), Math.max(40, Math.round(186 * cfg.grooveScale)));
+                        const macroCells = Math.max(8, Math.round(24 * cfg.grooveScale));
+
+                        // Update pixel density indicator with low-res aliasing awareness
+                        const pxPerFacet = size / primaryCells;
+                        const pxHint = document.getElementById('pixelDensityHint');
+                        if (pxHint) {
+                            if (pxPerFacet < 3.0) {
+                                pxHint.textContent = `~${pxPerFacet.toFixed(1)} px / facet • Tip: 1024+ avoids micro-aliasing`;
+                                pxHint.className = 'text-[11px] font-mono text-amber-400/90';
+                            } else {
+                                pxHint.textContent = `~${pxPerFacet.toFixed(1)} px / facet`;
+                                pxHint.className = 'text-[11px] font-mono text-slate-400';
+                            }
+                        }
+
+                        const layer1 = seamlessRotatedVoronoi(
+                            size, primaryCells, 0.244, cfg.aniso, cfg.furrowWidth,
+                            cfg.warp, warpX, warpY, cfg.seed * 17 + 3
+                        );
+                        const layer2 = seamlessRotatedVoronoi(
+                            size, secondaryCells, -0.279, 1.0 + (cfg.aniso - 1.0) * 0.65, cfg.furrowWidth * 1.15,
+                            cfg.warp * 0.85, warpY, warpX, cfg.seed * 31 + 11
+                        );
+                        const layerMacro = seamlessRotatedVoronoi(
+                            size, macroCells, 0.593, 1.0 + (cfg.aniso - 1.0) * 1.35, cfg.furrowWidth * 0.85,
+                            cfg.warp * 1.25, warpX, warpY, cfg.seed * 53 + 29
+                        );
+
+                        // 3. Gentle skin undulation, selective pore mask & 4-octave living chromophore mottling
+                        const macroWave = seamlessFBM(size, [8, 20, 44], [0.55, 0.30, 0.15], rng);
+                        const poreMask = seamlessFBM(size, [12, 28, 56], [0.40, 0.35, 0.25], rng);
+                        const chromaA = seamlessFBM(size, [6, 16, 36, 72], [0.42, 0.28, 0.18, 0.12], rng);
+                        const chromaB = seamlessFBM(size, [8, 20, 44, 80], [0.40, 0.30, 0.18, 0.12], rng);
+
+                        // 4. Assemble master epidermal heightfield, groove depth, and convex crown masks
+                        const heightF = new Float32Array(total);
+                        const grooveDepthField = new Float32Array(total);
+                        const crownField = new Float32Array(total);
+
+                        let hMin = Infinity, hMax = -Infinity;
+                        const foldW = cfg.macroFolds;
+                        const poreW = cfg.poreDepth;
+
+                        for (let i = 0; i < total; i++) {
+                            const g1 = layer1.groove[i];
+                            const d1 = layer1.dome[i];
+                            const g2 = layer2.groove[i];
+                            const gM = layerMacro.groove[i];
+
+                            // Plump primary epidermal pillow carved by crisp V-grooves
+                            const primaryIsland = g1 * (0.76 + 0.24 * Math.pow(d1, 0.7));
+
+                            // Carve secondary micro-creases & diagonal Langer macro folds multiplicatively
+                            const secondaryCut = 0.76 + 0.24 * g2;
+                            const macroCut = (1.0 - 0.34 * foldW) + (0.34 * foldW) * gM;
+
+                            // Selective follicular pores at 3-way intersections
+                            const pWeight = poreMask[i] > 0.45 ? (poreMask[i] - 0.45) * 1.82 : 0.0;
+                            const porePit = layer1.junction[i] * pWeight * poreW * 0.42;
+
+                            // Smooth continuous elevation (no sandy pixel noise)
+                            const h = primaryIsland * secondaryCut * macroCut * 0.88 + macroWave[i] * 0.12 - porePit;
+                            heightF[i] = h;
+                            if (h < hMin) hMin = h;
+                            if (h > hMax) hMax = h;
+
+                            // Track recessed groove & pore depth for AO and subtle SSS tint
+                            const depth = Math.min(1.0, (1.0 - g1) * 0.65 + (1.0 - gM) * 0.38 * foldW + porePit * 2.2);
+                            grooveDepthField[i] = depth;
+
+                            // Track convex dome crowns for sebum clearcoat glints
+                            crownField[i] = g1 * g2 * (0.45 + 0.55 * d1);
+                        }
+
+                        // Normalize heightfield cleanly to [0, 1]
+                        const hSpan = hMax - hMin || 1.0;
+                        for (let i = 0; i < total; i++) {
+                            heightF[i] = (heightF[i] - hMin) / hSpan;
+                        }
+
+                        // 5. Prepare ImageData buffers for all 7 PBR channels + internal roughness/clearcoat maps
+                        const allIds = ['diffuse', 'normal', 'height', 'ao', 'edge', 'smoothness', 'metallic', 'roughness', 'clearcoat'];
+                        const ctxs = {};
+                        const imgs = {};
+                        for (const id of allIds) {
+                            const c = ensureOffscreenCanvas(id, size);
+                            const ctx = c.getContext('2d');
+                            ctxs[id] = ctx;
+                            imgs[id] = ctx.createImageData(size, size);
+                        }
+
+                        const dDiff   = imgs.diffuse.data;
+                        const dNorm   = imgs.normal.data;
+                        const dHeight = imgs.height.data;
+                        const dAo     = imgs.ao.data;
+                        const dEdge   = imgs.edge.data;
+                        const dSmooth = imgs.smoothness.data;
+                        const dMetal  = imgs.metallic.data;
+                        const dRough  = imgs.roughness.data;
+                        const dCoat   = imgs.clearcoat.data;
+
+                        const nStrength = cfg.normalStrength * (size / 512) * 0.46;
+                        const diffStr = cfg.diffuseStrength;
+                        const aoBakeWeight = 0.08 + 0.44 * diffStr;
+                        const chromaWeight = 0.30 + 0.70 * diffStr;
+                        const sssWeight = 0.80 * diffStr;
+                        const crownWeight = 0.65 * diffStr;
+                        const aoFloor = profile.aoFloor;
+                        const aoSpan = 255.0 - aoFloor;
+
+                        // 6. Compute all 7 PBR maps using 3x3 Scharr normals & 8-neighbor Laplacian curvature
+                        for (let y = 0; y < size; y++) {
+                            const ym = (y - 1 + size) % size;
+                            const yp = (y + 1) % size;
+                            const rM = ym * size;
+                            const r0 = y * size;
+                            const rP = yp * size;
+
+                            for (let x = 0; x < size; x++) {
+                                const xm = (x - 1 + size) % size;
+                                const xp = (x + 1) % size;
+                                const i = r0 + x;
+                                const p = i * 4;
+
+                                const hC  = heightF[i];
+                                const hTL = heightF[rM + xm], hT = heightF[rM + x], hTR = heightF[rM + xp];
+                                const hL  = heightF[r0 + xm],                       hR  = heightF[r0 + xp];
+                                const hBL = heightF[rP + xm], hB = heightF[rP + x], hBR = heightF[rP + xp];
+
+                                // A. Height Map (subtle mid-gray relief centered at 128)
+                                const hByte = clampByte(128.0 + (hC - 0.5) * 44.0);
+                                dHeight[p] = dHeight[p + 1] = dHeight[p + 2] = hByte;
+                                dHeight[p + 3] = 255;
+
+                                // B. Normal Map (rotationally accurate 3x3 Scharr filter)
+                                const gx = ((3.0 * hTR + 10.0 * hR + 3.0 * hBR) - (3.0 * hTL + 10.0 * hL + 3.0 * hBL)) * (nStrength / 16.0);
+                                const gy = ((3.0 * hBL + 10.0 * hB + 3.0 * hBR) - (3.0 * hTL + 10.0 * hT + 3.0 * hTR)) * (nStrength / 16.0);
+                                const invLen = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+                                dNorm[p]     = clampByte((-gx * invLen * 0.5 + 0.5) * 255.0);
+                                dNorm[p + 1] = clampByte(( gy * invLen * 0.5 + 0.5) * 255.0);
+                                dNorm[p + 2] = clampByte(( invLen * 0.5 + 0.5) * 255.0);
+                                dNorm[p + 3] = 255;
+
+                                // C. Ambient Occlusion Map (bright white, softly darkened in grooves)
+                                const aoVal = aoFloor + aoSpan * Math.pow(1.0 - grooveDepthField[i] * 0.78, 0.9);
+                                const aoByte = clampByte(aoVal);
+                                dAo[p] = dAo[p + 1] = dAo[p + 2] = aoByte;
+                                dAo[p + 3] = 255;
+
+                                // D. Edge / Curvature Map (8-neighbor isotropic Laplacian)
+                                const lap = (hT + hB + hL + hR) * 0.2 + (hTL + hTR + hBL + hBR) * 0.05 - hC;
+                                const edgeByte = clampByte(128.0 - lap * 150.0);
+                                dEdge[p] = dEdge[p + 1] = dEdge[p + 2] = edgeByte;
+                                dEdge[p + 3] = 255;
+
+                                // E. Diffuse (Albedo) with soft, realistic PBR contrast (lets Normal/AO/Clearcoat lead)
+                                const cA = (chromaA[i] - 0.5) * chromaWeight;
+                                const cB = (chromaB[i] - 0.5) * chromaWeight;
+                                const gDepth = grooveDepthField[i] * sssWeight;
+                                const crownLift = Math.max(0.0, crownField[i] - 0.64) * 1.15 * crownWeight;
+                                const aoFactor = aoVal / 255.0;
+                                const diffuseAo = 1.0 - (1.0 - aoFactor) * aoBakeWeight;
+
+                                const rRaw = (baseR + cA * profile.blush[0] + cB * profile.depth[0] + gDepth * profile.sss[0] + crownLift * profile.crown[0]) * diffuseAo;
+                                const gRaw = (baseG + cA * profile.blush[1] + cB * profile.depth[1] + gDepth * profile.sss[1] + crownLift * profile.crown[1]) * diffuseAo;
+                                const bRaw = (baseB + cA * profile.blush[2] + cB * profile.depth[2] + gDepth * profile.sss[2] + crownLift * profile.crown[2]) * diffuseAo;
+
+                                dDiff[p]     = softHighlightClamp(rRaw);
+                                dDiff[p + 1] = softHighlightClamp(gRaw);
+                                dDiff[p + 2] = softHighlightClamp(bRaw);
+                                dDiff[p + 3] = 255;
+
+                                // F. Smoothness (Sebum sheen on convex crowns, matte valleys) & Roughness for Three.js
+                                const crown = crownField[i];
+                                const smVal = cfg.smoothBase - 14.0 + crown * 34.0 - grooveDepthField[i] * 12.0;
+                                const smByte = clampByte(smVal);
+                                dSmooth[p] = dSmooth[p + 1] = dSmooth[p + 2] = smByte;
+                                dSmooth[p + 3] = 255;
+
+                                const roughByte = clampByte(255.0 - smVal);
+                                dRough[p] = dRough[p + 1] = dRough[p + 2] = roughByte;
+                                dRough[p + 3] = 255;
+
+                                // Internal Clearcoat Roughness map (glossy micro-glints on domes, matte inside grooves)
+                                const coatRough = clampByte(198.0 - crown * 122.0 + grooveDepthField[i] * 48.0);
+                                dCoat[p] = dCoat[p + 1] = dCoat[p + 2] = coatRough;
+                                dCoat[p + 3] = 255;
+
+                                // G. Metallic Map (dark charcoal dielectric matching reference workflow)
+                                const metByte = clampByte(56.0 + hC * 12.0);
+                                dMetal[p] = dMetal[p + 1] = dMetal[p + 2] = metByte;
+                                dMetal[p + 3] = 255;
+                            }
+                        }
+
+                        // Commit ImageData to offscreen canvases
+                        for (const id of allIds) {
+                            ctxs[id].putImageData(imgs[id], 0, 0);
+                        }
+
+                        // Refresh 3D PBR textures, 2D Inspector, Filmstrip, and All-7 Grid
+                        updateThreeTextures();
+                        renderMapStrip();
+                        render2DCanvas();
+                        if (state.viewMode === 'all') renderAllGrid();
+
+                        const elapsed = Math.round(performance.now() - t0);
+                        dot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+                        statusText.textContent = `${size}×${size} Seamless • Generated in ${elapsed} ms`;
+                    } catch (err) {
+                        console.error('Texture synthesis failed:', err);
+                        dot.className = 'inline-block w-2 h-2 rounded-full bg-rose-500';
+                        statusText.textContent = 'Synthesis error — see console';
+                        showToast('Texture generation error: ' + err.message);
+                    } finally {
+                        busy.classList.add('hidden');
+                    }
+                }, 10);
+            });
+        }
+
+        // =========================================================================
+        // 5. THREE.JS 3D PBR ENGINE (PER-FACET CLEARCOAT MICRO-GLINTS)
+        // =========================================================================
+        function getIdealCameraDistance(meshType) {
+            if (meshType === 'swatch' || meshType === 'plane') return 2.85;
+            if (meshType === 'torus') return 3.85;
+            if (meshType === 'cylinder') return 3.95;
+            return 4.05; // Sphere framed cleanly with balanced studio margin
+        }
+
+        function createMeshGeometry(type) {
+            let geom;
+            if (type === 'swatch') {
+                // Rounded beveled macro swatch card
+                const w = 2.6, h = 1.85, r = 0.22;
+                const shape = new THREE.Shape();
+                const x0 = -w / 2, y0 = -h / 2;
+                shape.moveTo(x0 + r, y0);
+                shape.lineTo(x0 + w - r, y0);
+                shape.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r);
+                shape.lineTo(x0 + w, y0 + h - r);
+                shape.quadraticCurveTo(x0 + w, y0 + h, x0 + w - r, y0 + h);
+                shape.lineTo(x0 + r, y0 + h);
+                shape.quadraticCurveTo(x0, y0 + h, x0, y0 + h - r);
+                shape.lineTo(x0, y0 + r);
+                shape.quadraticCurveTo(x0, y0, x0 + r, y0);
+
+                geom = new THREE.ExtrudeGeometry(shape, {
+                    depth: 0.08,
+                    bevelEnabled: true,
+                    bevelThickness: 0.035,
+                    bevelSize: 0.035,
+                    bevelSegments: 5,
+                    curveSegments: 24
+                });
+                geom.center();
+
+                // Distortion-free 1:1 planar UVs (aspect-preserving square sampling)
+                const pos = geom.attributes.position;
+                const uvs = new Float32Array(pos.count * 2);
+                const uvScale = 1.0 / w;
+                for (let i = 0; i < pos.count; i++) {
+                    uvs[i * 2]     = pos.getX(i) * uvScale + 0.5;
+                    uvs[i * 2 + 1] = pos.getY(i) * uvScale + 0.5;
+                }
+                geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+            } else if (type === 'sphere') {
+                geom = new THREE.SphereGeometry(1.18, 96, 96);
+            } else if (type === 'plane') {
+                geom = new THREE.PlaneGeometry(2.55, 2.55, 1, 1);
+            } else if (type === 'torus') {
+                geom = new THREE.TorusKnotGeometry(0.76, 0.28, 180, 40);
+            } else {
+                geom = new THREE.CylinderGeometry(0.88, 0.88, 2.05, 80, 1, false);
+            }
+
+            // Three.js aoMap requires uv2 attribute
+            if (geom.attributes.uv) {
+                geom.setAttribute('uv2', new THREE.BufferAttribute(geom.attributes.uv.array, 2));
+            }
+            return geom;
+        }
+
+        function setMeshType(type) {
+            state.meshType = type;
+            document.querySelectorAll('.mesh-btn').forEach(btn => {
+                const active = btn.dataset.mesh === type;
+                btn.className = active
+                    ? 'mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950 transition'
+                    : 'mesh-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition';
+            });
+
+            if (!three.ok || !three.mesh) return;
+            three.mesh.geometry.dispose();
+            three.mesh.geometry = createMeshGeometry(type);
+            three.meshScale = 0.90; // subtle pop-in transition
+            if (type === 'swatch' || type === 'plane') {
+                three.targetYaw = 0.0;
+                three.targetPitch = 0.02;
+            }
+            three.targetDist = getIdealCameraDistance(type);
+        }
+
+        function initThree() {
+            const container = document.getElementById('threeContainer');
+            if (!container || typeof THREE === 'undefined') return;
+
+            try {
+                const w = container.clientWidth || 640;
+                const h = container.clientHeight || 520;
+
+                three.scene = new THREE.Scene();
+                three.scene.background = new THREE.Color(0x050814);
+
+                three.dist = getIdealCameraDistance(state.meshType);
+                three.targetDist = three.dist;
+
+                three.camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 100);
+                three.camera.position.set(0, 0.05, three.dist);
+
+                three.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                three.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                three.renderer.setSize(w, h);
+                three.renderer.outputEncoding = THREE.sRGBEncoding;
+                three.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                three.renderer.toneMappingExposure = 0.98;
+                container.appendChild(three.renderer.domElement);
+
+                // Balanced studio 3-point lighting tailored for true albedo & crisp micro-glints
+                const hemi = new THREE.HemisphereLight(0xfff4eb, 0x1e2538, 0.50);
+                three.scene.add(hemi);
+
+                three.keyLight = new THREE.DirectionalLight(0xfff9f2, 1.24);
+                three.scene.add(three.keyLight);
+
+                const fillLight = new THREE.DirectionalLight(0xd9e6ff, 0.28);
+                fillLight.position.set(-4.2, 1.4, 2.8);
+                three.scene.add(fillLight);
+
+                three.rimLight = new THREE.DirectionalLight(0xffcfb3, 0.46);
+                three.rimLight.position.set(0.0, 2.8, -4.5);
+                three.scene.add(three.rimLight);
+
+                const bounceLight = new THREE.DirectionalLight(0xffe8da, 0.18);
+                bounceLight.position.set(0.0, -3.5, 1.5);
+                three.scene.add(bounceLight);
+
+                // Physical Skin Material with per-facet clearcoat micro-glints & balanced AO
+                three.material = new THREE.MeshPhysicalMaterial({
+                    color: 0xffffff,
+                    roughness: 0.78,
+                    metalness: 0.0,
+                    aoMapIntensity: 0.56,
+                    normalScale: new THREE.Vector2(1.05, 1.05),
+                    clearcoat: 0.44,
+                    clearcoatRoughness: 0.34,
+                    clearcoatNormalScale: new THREE.Vector2(0.95, 0.95),
+                    reflectivity: 0.45,
+                    side: THREE.DoubleSide
+                });
+
+                three.mesh = new THREE.Mesh(createMeshGeometry(state.meshType), three.material);
+                three.scene.add(three.mesh);
+                three.ok = true;
+
+                // Pointer & Touch Orbit / Zoom Controls
+                const dom = three.renderer.domElement;
+
+                dom.addEventListener('mousedown', (e) => {
+                    three.dragging = true;
+                    three.lastX = e.clientX;
+                    three.lastY = e.clientY;
+                });
+                window.addEventListener('mouseup', () => { three.dragging = false; });
+                window.addEventListener('mousemove', (e) => {
+                    if (!three.dragging) return;
+                    const dx = e.clientX - three.lastX;
+                    const dy = e.clientY - three.lastY;
+                    three.lastX = e.clientX;
+                    three.lastY = e.clientY;
+                    three.targetYaw += dx * 0.0075;
+                    three.targetPitch = Math.max(-1.35, Math.min(1.35, three.targetPitch + dy * 0.0075));
+                });
+
+                dom.addEventListener('wheel', (e) => {
+                    e.preventDefault();
+                    three.targetDist = Math.max(1.55, Math.min(7.0, three.targetDist + e.deltaY * 0.0024));
+                }, { passive: false });
+
+                dom.addEventListener('touchstart', (e) => {
+                    if (e.touches.length === 1) {
+                        three.dragging = true;
+                        three.lastX = e.touches[0].clientX;
+                        three.lastY = e.touches[0].clientY;
+                    } else if (e.touches.length === 2) {
+                        three.dragging = false;
+                        const dx = e.touches[0].clientX - e.touches[1].clientX;
+                        const dy = e.touches[0].clientY - e.touches[1].clientY;
+                        three.pinchDist = Math.hypot(dx, dy);
+                    }
+                }, { passive: true });
+
+                dom.addEventListener('touchmove', (e) => {
+                    if (e.touches.length === 1 && three.dragging) {
+                        e.preventDefault();
+                        const dx = e.touches[0].clientX - three.lastX;
+                        const dy = e.touches[0].clientY - three.lastY;
+                        three.lastX = e.touches[0].clientX;
+                        three.lastY = e.touches[0].clientY;
+                        three.targetYaw += dx * 0.009;
+                        three.targetPitch = Math.max(-1.35, Math.min(1.35, three.targetPitch + dy * 0.009));
+                    } else if (e.touches.length === 2) {
+                        e.preventDefault();
+                        const dx = e.touches[0].clientX - e.touches[1].clientX;
+                        const dy = e.touches[0].clientY - e.touches[1].clientY;
+                        const dist = Math.hypot(dx, dy);
+                        const delta = three.pinchDist - dist;
+                        three.pinchDist = dist;
+                        three.targetDist = Math.max(1.55, Math.min(7.0, three.targetDist + delta * 0.008));
+                    }
+                }, { passive: false });
+
+                dom.addEventListener('touchend', () => { three.dragging = false; });
+
+                // Resize handling via ResizeObserver + window fallback
+                const resizeThree = () => {
+                    if (!three.ok || state.viewMode !== '3d') return;
+                    const nw = container.clientWidth;
+                    const nh = container.clientHeight;
+                    if (nw > 0 && nh > 0) {
+                        three.camera.aspect = nw / nh;
+                        three.camera.updateProjectionMatrix();
+                        three.renderer.setSize(nw, nh);
+                    }
+                };
+                if (typeof ResizeObserver !== 'undefined') {
+                    new ResizeObserver(resizeThree).observe(container);
+                }
+                window.addEventListener('resize', resizeThree);
+                three.resize = resizeThree;
+            } catch (err) {
+                console.error('WebGL initialization failed:', err);
+                container.innerHTML = '<div class="flex items-center justify-center h-full text-xs text-slate-400 p-6 text-center">WebGL is unavailable in this browser context. Switch to 2D Channel or All 7 Maps to inspect the procedural skin textures.</div>';
+            }
+        }
+
+        function createThreeCanvasTexture(canvas, isSrgb) {
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = three.renderer ? Math.min(8, three.renderer.capabilities.getMaxAnisotropy()) : 4;
+            tex.repeat.set(state.params.repeat, state.params.repeat);
+            if (isSrgb) tex.encoding = THREE.sRGBEncoding;
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        function updateThreeTextures() {
+            if (!three.ok || !three.material) return;
+
+            // Dispose previous GPU textures cleanly
+            Object.values(three.textures).forEach(t => t && t.dispose());
+
+            three.textures = {
+                map:                createThreeCanvasTexture(state.canvases.diffuse, true),
+                normalMap:          createThreeCanvasTexture(state.canvases.normal, false),
+                aoMap:              createThreeCanvasTexture(state.canvases.ao, false),
+                roughnessMap:       createThreeCanvasTexture(state.canvases.roughness, false),
+                clearcoatRoughMap:  createThreeCanvasTexture(state.canvases.clearcoat, false)
+            };
+
+            three.material.map = three.textures.map;
+            three.material.normalMap = three.textures.normalMap;
+            three.material.clearcoatNormalMap = three.textures.normalMap;
+            three.material.aoMap = three.textures.aoMap;
+            three.material.roughnessMap = three.textures.roughnessMap;
+            three.material.clearcoatRoughnessMap = three.textures.clearcoatRoughMap;
+            three.material.needsUpdate = true;
+        }
+
+        function updateThreeRepeat() {
+            if (!three.ok) return;
+            const rep = state.params.repeat;
+            Object.values(three.textures).forEach(t => {
+                if (t) t.repeat.set(rep, rep);
+            });
+        }
+
+        function animateThree() {
+            requestAnimationFrame(animateThree);
+            if (!three.ok || state.viewMode !== '3d') return;
+
+            if (state.autoRotate && !three.dragging) {
+                three.targetYaw += 0.0045;
+            }
+
+            // Smooth camera & light damping
+            three.yaw   += (three.targetYaw - three.yaw) * 0.11;
+            three.pitch += (three.targetPitch - three.pitch) * 0.11;
+            three.dist  += (three.targetDist - three.dist) * 0.12;
+
+            const cp = Math.cos(three.pitch);
+            three.camera.position.set(
+                Math.sin(three.yaw) * cp * three.dist,
+                Math.sin(three.pitch) * three.dist,
+                Math.cos(three.yaw) * cp * three.dist
+            );
+            three.camera.lookAt(0, 0, 0);
+
+            // Smooth grazing key light orbit
+            three.curLightAngle += (state.params.lightAngle - three.curLightAngle) * 0.12;
+            const rad = (three.curLightAngle * Math.PI) / 180;
+            three.keyLight.position.set(Math.sin(rad) * 4.8, 1.85, Math.cos(rad) * 3.2);
+
+            // Smooth profile transitions (rim color, exposure, clearcoat)
+            three.rimLight.color.lerp(three.targetRimColor, 0.08);
+            three.renderer.toneMappingExposure += (three.targetExposure - three.renderer.toneMappingExposure) * 0.08;
+            three.material.clearcoat += (three.targetClearcoat - three.material.clearcoat) * 0.08;
+
+            // Subtle mesh pop-in animation
+            if (three.meshScale < 0.999) {
+                three.meshScale += (1.0 - three.meshScale) * 0.16;
+                three.mesh.scale.setScalar(three.meshScale);
+            }
+
+            three.renderer.render(three.scene, three.camera);
+        }
+
+        // =========================================================================
+        // 6. 2D INSPECTOR, MAGNIFIER LOUPE, PIXEL SAMPLER, FILMSTRIP & ALL-7 GRID
+        // =========================================================================
+        function render2DCanvas() {
+            const src = state.canvases[state.activeMap];
+            const dst = document.getElementById('canvas2D');
+            if (!src || !dst) return;
+
+            const def = MAP_DEFS.find(m => m.id === state.activeMap) || MAP_DEFS[0];
+            document.getElementById('active2DTitle').textContent = def.title;
+            document.getElementById('active2DDesc').textContent = '— ' + def.desc;
+
+            const displaySize = Math.min(1024, src.width);
+            if (dst.width !== displaySize || dst.height !== displaySize) {
+                dst.width = displaySize;
+                dst.height = displaySize;
+            }
+            const ctx = dst.getContext('2d');
+            ctx.clearRect(0, 0, displaySize, displaySize);
+
+            if (state.tile2D) {
+                const half = displaySize / 2;
+                ctx.drawImage(src, 0, 0, half, half);
+                ctx.drawImage(src, half, 0, half, half);
+                ctx.drawImage(src, 0, half, half, half);
+                ctx.drawImage(src, half, half, half, half);
+            } else {
+                ctx.drawImage(src, 0, 0, displaySize, displaySize);
+            }
+        }
+
+        function renderMapStrip() {
+            const strip = document.getElementById('mapStrip');
+            strip.innerHTML = '';
+
+            MAP_DEFS.forEach(def => {
+                const isSelected = state.activeMap === def.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `group relative rounded-xl p-1.5 border text-left transition flex flex-col gap-1 ${
+                    isSelected
+                        ? 'bg-amber-500/15 border-amber-500/70 shadow-lg shadow-amber-500/10'
+                        : 'bg-slate-900/90 border-slate-800 hover:border-slate-600'
+                }`;
+
+                const thumb = document.createElement('canvas');
+                thumb.width = 96;
+                thumb.height = 96;
+                thumb.className = 'w-full aspect-square rounded-lg block bg-slate-950 border border-slate-800/80';
+                const src = state.canvases[def.id];
+                if (src) {
+                    thumb.getContext('2d').drawImage(src, 0, 0, 96, 96);
+                }
+
+                const lbl = document.createElement('span');
+                lbl.className = `text-[10px] font-semibold truncate px-0.5 ${isSelected ? 'text-amber-300' : 'text-slate-400 group-hover:text-slate-200'}`;
+                lbl.textContent = def.label;
+
+                btn.appendChild(thumb);
+                btn.appendChild(lbl);
+                btn.addEventListener('click', () => {
+                    state.activeMap = def.id;
+                    renderMapStrip();
+                    if (state.viewMode !== '2d') {
+                        setViewMode('2d');
+                    } else {
+                        render2DCanvas();
+                    }
+                });
+                strip.appendChild(btn);
+            });
+        }
+
+        function renderAllGrid() {
+            const grid = document.getElementById('allGrid');
+            grid.innerHTML = '';
+
+            MAP_DEFS.forEach(def => {
+                const card = document.createElement('div');
+                card.className = 'rounded-xl border border-slate-800 bg-slate-900/80 p-2.5 flex flex-col gap-2 hover:border-amber-500/60 transition cursor-pointer';
+
+                const canvas = document.createElement('canvas');
+                canvas.width = 320;
+                canvas.height = 320;
+                canvas.className = 'w-full aspect-square rounded-lg bg-slate-950 border border-slate-800';
+                const src = state.canvases[def.id];
+                if (src) {
+                    canvas.getContext('2d').drawImage(src, 0, 0, 320, 320);
+                }
+
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-2';
+
+                const name = document.createElement('div');
+                name.innerHTML = `<div class="text-xs font-semibold text-white">${def.label}</div><div class="text-[10px] text-slate-400 truncate max-w-[140px]">${def.title}</div>`;
+
+                const dl = document.createElement('button');
+                dl.type = 'button';
+                dl.className = 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-[10px] font-semibold text-slate-300 transition shrink-0';
+                dl.textContent = 'PNG';
+                dl.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    downloadMap(def.id);
+                });
+
+                row.appendChild(name);
+                row.appendChild(dl);
+                card.appendChild(canvas);
+                card.appendChild(row);
+
+                card.addEventListener('click', () => {
+                    state.activeMap = def.id;
+                    renderMapStrip();
+                    setViewMode('2d');
+                });
+                grid.appendChild(card);
+            });
+        }
+
+        function setViewMode(mode) {
+            state.viewMode = mode;
+
+            document.getElementById('view3D').classList.toggle('hidden', mode !== '3d');
+            document.getElementById('view2D').classList.toggle('hidden', mode !== '2d');
+            document.getElementById('viewAll').classList.toggle('hidden', mode !== 'all');
+
+            const tabStyles = (active) => active
+                ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-amber-500 text-slate-950 shadow'
+                : 'px-3 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white';
+
+            document.getElementById('tab3D').className  = tabStyles(mode === '3d');
+            document.getElementById('tab2D').className  = tabStyles(mode === '2d');
+            document.getElementById('tabAll').className = tabStyles(mode === 'all');
+
+            if (mode === '3d' && three.resize) {
+                requestAnimationFrame(() => three.resize());
+            } else if (mode === '2d') {
+                render2DCanvas();
+            } else if (mode === 'all') {
+                renderAllGrid();
+            }
+        }
+
+        function setupLoupe() {
+            const stage = document.getElementById('stage2D');
+            const canvas2D = document.getElementById('canvas2D');
+            const ring = document.getElementById('loupeRing');
+            const lCanvas = document.getElementById('loupeCanvas');
+            const lCtx = lCanvas.getContext('2d');
+            const readout = document.getElementById('pixelReadout');
+
+            const hideLoupe = () => {
+                ring.classList.add('hidden');
+                readout.classList.add('hidden');
+            };
+
+            const updateLoupe = (clientX, clientY) => {
+                if (state.viewMode !== '2d') {
+                    hideLoupe();
+                    return;
+                }
+                const src = state.canvases[state.activeMap];
+                if (!src) return;
+
+                const rect = canvas2D.getBoundingClientRect();
+                const stageRect = stage.getBoundingClientRect();
+                const rx = (clientX - rect.left) / rect.width;
+                const ry = (clientY - rect.top) / rect.height;
+
+                if (rx < 0 || rx > 1 || ry < 0 || ry > 1) {
+                    hideLoupe();
+                    return;
+                }
+
+                const repeat = state.tile2D ? 2 : 1;
+                const u = (rx * repeat) % 1;
+                const v = (ry * repeat) % 1;
+                const px = Math.min(src.width - 1, Math.max(0, Math.floor(u * src.width)));
+                const py = Math.min(src.height - 1, Math.max(0, Math.floor(v * src.height)));
+
+                // Sample exact RGB under cursor for technical inspection
+                const sample = src.getContext('2d').getImageData(px, py, 1, 1).data;
+                readout.textContent = `UV(${u.toFixed(2)}, ${v.toFixed(2)}) • RGB(${sample[0]}, ${sample[1]}, ${sample[2]})`;
+                readout.classList.remove('hidden');
+
+                if (state.loupeZoom <= 0) {
+                    ring.classList.add('hidden');
+                    return;
+                }
+
+                ring.classList.remove('hidden');
+                const ringW = ring.offsetWidth || 176;
+                const ringH = ring.offsetHeight || 176;
+                ring.style.left = `${clientX - stageRect.left - ringW / 2}px`;
+                ring.style.top  = `${clientY - stageRect.top - ringH / 2}px`;
+
+                // Sample zoomed region seamlessly from full-resolution source canvas
+                const sampleSpan = src.width / (state.loupeZoom * repeat);
+                const halfSpan = sampleSpan / 2;
+                const cx = u * src.width;
+                const cy = v * src.height;
+
+                lCtx.clearRect(0, 0, lCanvas.width, lCanvas.height);
+                const scale = lCanvas.width / sampleSpan;
+                for (let oy = -1; oy <= 1; oy++) {
+                    for (let ox = -1; ox <= 1; ox++) {
+                        const dx = (ox * src.width - (cx - halfSpan)) * scale;
+                        const dy = (oy * src.height - (cy - halfSpan)) * scale;
+                        lCtx.drawImage(src, dx, dy, src.width * scale, src.height * scale);
+                    }
+                }
+            };
+
+            canvas2D.addEventListener('mousemove', (e) => updateLoupe(e.clientX, e.clientY));
+            canvas2D.addEventListener('mouseleave', hideLoupe);
+            canvas2D.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 1) {
+                    updateLoupe(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: true });
+            canvas2D.addEventListener('touchend', hideLoupe);
+        }
+
+        // =========================================================================
+        // 7. SLIDER FILL STYLING, EXPORT, PRESETS & UI EVENT BINDINGS
+        // =========================================================================
+        function updateSliderTrack(el) {
+            const min = parseFloat(el.min) || 0;
+            const max = parseFloat(el.max) || 100;
+            const val = parseFloat(el.value);
+            const pct = Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
+            if (min < 0 && max > 0) {
+                const zeroPct = ((0 - min) / (max - min)) * 100;
+                const start = Math.min(zeroPct, pct);
+                const end = Math.max(zeroPct, pct);
+                el.style.background = `linear-gradient(to right, #1e293b 0%, #1e293b ${start}%, #f59e0b ${start}%, #f59e0b ${end}%, #1e293b ${end}%, #1e293b 100%)`;
+            } else {
+                el.style.background = `linear-gradient(to right, #f59e0b 0%, #f59e0b ${pct}%, #1e293b ${pct}%, #1e293b 100%)`;
+            }
+        }
+
+        function downloadMap(id) {
+            const c = state.canvases[id];
+            if (!c) return;
+            const link = document.createElement('a');
+            link.download = `skin_${state.params.skinProfile}_${state.params.size}_${id}.png`;
+            link.href = c.toDataURL('image/png');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast(`Downloaded ${id} PNG (${state.params.size}×${state.params.size})`);
+        }
+
+        function showToast(msg) {
+            const box = document.getElementById('toastBox');
+            const text = document.getElementById('toastMessage');
+            text.textContent = msg;
+            box.classList.remove('opacity-0', 'translate-y-2');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                box.classList.add('opacity-0', 'translate-y-2');
+            }, 2400);
+        }
+
+        function updateZoomButtons(val) {
+            document.querySelectorAll('.zoom-preset').forEach(btn => {
+                const match = Math.abs(parseFloat(btn.dataset.zoom) - val) < 0.05;
+                btn.className = match
+                    ? 'zoom-preset py-1 rounded-lg bg-amber-500/15 border border-amber-500/50 text-[11px] font-medium text-amber-400 transition'
+                    : 'zoom-preset py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 transition';
+            });
+        }
+
+        function updateSurfaceButtons(activeKey) {
+            state.activeSurface = activeKey;
+            document.querySelectorAll('.surface-preset').forEach(btn => {
+                const match = btn.dataset.surface === activeKey;
+                btn.className = match
+                    ? 'surface-preset py-1.5 px-2 rounded-xl bg-amber-500/15 border border-amber-500/50 text-[11px] font-semibold text-amber-300 transition text-center'
+                    : 'surface-preset py-1.5 px-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition text-center';
+            });
+        }
+
+        function updateRgbReadout(hex, label) {
+            const baseRgb = hexToRgb(hex);
+            const lum = state.params.luminosity || 0;
+            const [r, g, b] = applyLuminosity(baseRgb, lum);
+            const adjHex = rgbToHex(r, g, b);
+
+            document.getElementById('rgbReadout').textContent = `RGB(${r}, ${g}, ${b})`;
+            document.getElementById('hexReadout').textContent = lum === 0
+                ? hex.toLowerCase()
+                : `${adjHex} (${lum > 0 ? '+' : ''}${Math.round(lum)}% lum)`;
+
+            const swatch = document.getElementById('adjustedSwatch');
+            if (swatch) {
+                swatch.style.backgroundColor = adjHex;
+                swatch.classList.toggle('hidden', lum === 0);
+            }
+
+            if (label) {
+                document.getElementById('profileBadge').textContent = label;
+            }
+        }
+
+        // Centralized slider metadata for synchronized updates & double-click resets
+        const SLIDER_SPECS = [
+            { id: 'paramLuminosity', key: 'luminosity',      valId: 'valLuminosity', fmt: v => (v > 0 ? '+' : '') + Math.round(v) + '%', gen: true,  surface: false },
+            { id: 'paramScale',      key: 'grooveScale',     valId: 'valScale',      fmt: v => v.toFixed(1) + '×',                       gen: true,  surface: true },
+            { id: 'paramDiffuse',    key: 'diffuseStrength', valId: 'valDiffuse',    fmt: v => Math.round(v * 100) + '%',                gen: true,  surface: true },
+            { id: 'paramNormal',     key: 'normalStrength',  valId: 'valNormal',     fmt: v => v.toFixed(2),                             gen: true,  surface: true },
+            { id: 'paramFurrow',     key: 'furrowWidth',     valId: 'valFurrow',     fmt: v => v.toFixed(2),                             gen: true,  surface: true },
+            { id: 'paramAniso',      key: 'aniso',           valId: 'valAniso',      fmt: v => v.toFixed(2) + '×',                       gen: true,  surface: true },
+            { id: 'paramFolds',      key: 'macroFolds',      valId: 'valFolds',      fmt: v => Math.round(v * 100) + '%',                gen: true,  surface: true },
+            { id: 'paramWarp',       key: 'warp',            valId: 'valWarp',       fmt: v => v.toFixed(2),                             gen: true,  surface: true },
+            { id: 'paramPores',      key: 'poreDepth',       valId: 'valPores',      fmt: v => Math.round(v * 100) + '%',                gen: true,  surface: true },
+            { id: 'paramSmooth',     key: 'smoothBase',      valId: 'valSmooth',     fmt: v => String(Math.round(v)),                    gen: true,  surface: true },
+            { id: 'paramLightAngle', key: 'lightAngle',      valId: 'valLightAngle', fmt: v => Math.round(v) + '°',                      gen: false, surface: false },
+            { id: 'paramRepeat',     key: 'repeat',          valId: 'valRepeat',     fmt: v => Math.round(v) + '×',                      gen: false, surface: false }
+        ];
+
+        function syncUIWithParams() {
+            const p = state.params;
+            document.getElementById('paramResolution').value = String(p.size);
+            document.getElementById('paramSeed').value = String(p.seed);
+            document.getElementById('paramColor').value = p.colorHex;
+
+            SLIDER_SPECS.forEach(spec => {
+                const el = document.getElementById(spec.id);
+                const valEl = document.getElementById(spec.valId);
+                if (!el || !valEl) return;
+                const val = p[spec.key];
+                el.value = String(val);
+                valEl.textContent = spec.fmt(val);
+                updateSliderTrack(el);
+            });
+
+            updateZoomButtons(p.grooveScale);
+            updateRgbReadout(p.colorHex);
+            updateThreeRepeat();
+            updateLiveMetricsPill();
+        }
+
+        function resetCamera() {
+            three.targetYaw = 0.0;
+            three.targetPitch = 0.02;
+            three.targetDist = getIdealCameraDistance(state.meshType);
+        }
+
+        function toggleAutoRotate() {
+            state.autoRotate = !state.autoRotate;
+            const btn = document.getElementById('btnAutoRotate');
+            if (!btn) return;
+            btn.textContent = `Auto-Spin: ${state.autoRotate ? 'On' : 'Off'}`;
+            btn.classList.toggle('border-amber-500/60', state.autoRotate);
+            btn.classList.toggle('text-amber-300', state.autoRotate);
+        }
+
+        function bindUI() {
+            // View Tabs
+            document.getElementById('tab3D').addEventListener('click', () => setViewMode('3d'));
+            document.getElementById('tab2D').addEventListener('click', () => setViewMode('2d'));
+            document.getElementById('tabAll').addEventListener('click', () => setViewMode('all'));
+
+            // Mesh Selector Buttons
+            document.querySelectorAll('.mesh-btn').forEach(btn => {
+                btn.addEventListener('click', () => setMeshType(btn.dataset.mesh));
+            });
+
+            // 3D Viewport Controls
+            document.getElementById('btnAutoRotate').addEventListener('click', toggleAutoRotate);
+            document.getElementById('btnResetCam').addEventListener('click', resetCamera);
+
+            // 2D Inspector Controls
+            document.getElementById('btnToggleTile').addEventListener('click', (e) => {
+                state.tile2D = !state.tile2D;
+                e.currentTarget.textContent = state.tile2D ? 'Tile: 2×2 Seamless' : 'Tile: 1×1';
+                e.currentTarget.classList.toggle('border-amber-500/60', state.tile2D);
+                e.currentTarget.classList.toggle('text-amber-300', state.tile2D);
+                render2DCanvas();
+            });
+
+            document.getElementById('btnToggleLoupe').addEventListener('click', (e) => {
+                state.loupeZoom = state.loupeZoom === 3 ? 6 : (state.loupeZoom === 6 ? 0 : 3);
+                const active = state.loupeZoom > 0;
+                e.currentTarget.textContent = active ? `Loupe: ${state.loupeZoom}×` : 'Loupe: Off';
+                e.currentTarget.className = active
+                    ? 'px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/50 text-[11px] font-medium text-amber-300 transition'
+                    : 'px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-medium text-slate-400 transition';
+                if (!active) document.getElementById('loupeRing').classList.add('hidden');
+            });
+
+            // Resolution & Exports
+            document.getElementById('paramResolution').addEventListener('change', (e) => {
+                state.params.size = parseInt(e.target.value, 10);
+                scheduleGenerate(true);
+            });
+
+            document.getElementById('btnCopyConfig').addEventListener('click', () => {
+                const payload = JSON.stringify(state.params, null, 2);
+                const textarea = document.createElement('textarea');
+                textarea.value = payload;
+                textarea.setAttribute('readonly', '');
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                document.body.appendChild(textarea);
+                textarea.select();
+                try {
+                    const copied = document.execCommand('copy');
+                    showToast(copied ? 'Copied skin parameter JSON to clipboard' : 'Could not copy parameters to clipboard');
+                } catch (err) {
+                    showToast('Could not copy parameters to clipboard');
+                } finally {
+                    document.body.removeChild(textarea);
+                }
+            });
+
+            document.getElementById('btnDownloadActive').addEventListener('click', () => {
+                downloadMap(state.activeMap);
+            });
+
+            document.getElementById('btnDownloadAll').addEventListener('click', () => {
+                MAP_DEFS.forEach((def, idx) => {
+                    setTimeout(() => downloadMap(def.id), idx * 180);
+                });
+                showToast('Exporting all 7 PBR skin PNG maps…');
+            });
+
+            // Skin Color Picker & Tone Presets
+            document.getElementById('paramColor').addEventListener('input', (e) => {
+                state.params.colorHex = e.target.value;
+                updateRgbReadout(e.target.value, 'Custom Tone');
+                document.querySelectorAll('.skin-preset').forEach(b => {
+                    b.classList.remove('border-amber-500/60');
+                    b.classList.add('border-slate-800');
+                });
+                scheduleGenerate(false);
+            });
+
+            document.querySelectorAll('.skin-preset').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const hex = btn.dataset.color;
+                    const prof = btn.dataset.profile;
+                    const label = btn.dataset.label;
+                    state.params.colorHex = hex;
+                    state.params.skinProfile = prof;
+                    state.params.luminosity = 0;
+
+                    document.getElementById('paramColor').value = hex;
+                    const lumEl = document.getElementById('paramLuminosity');
+                    lumEl.value = '0';
+                    document.getElementById('valLuminosity').textContent = '0%';
+                    updateSliderTrack(lumEl);
+                    updateRgbReadout(hex, label);
+
+                    document.querySelectorAll('.skin-preset').forEach(b => {
+                        b.classList.remove('border-amber-500/60');
+                        b.classList.add('border-slate-800');
+                    });
+                    btn.classList.remove('border-slate-800');
+                    btn.classList.add('border-amber-500/60');
+                    scheduleGenerate(true);
+                });
+            });
+
+            document.getElementById('btnResetLum').addEventListener('click', () => {
+                if (state.params.luminosity === 0) return;
+                state.params.luminosity = 0;
+                const lumEl = document.getElementById('paramLuminosity');
+                lumEl.value = '0';
+                document.getElementById('valLuminosity').textContent = '0%';
+                updateSliderTrack(lumEl);
+                updateRgbReadout(state.params.colorHex);
+                scheduleGenerate(true);
+            });
+
+            // Surface Realism Presets
+            document.querySelectorAll('.surface-preset').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const key = btn.dataset.surface;
+                    const preset = SURFACE_PRESETS[key];
+                    if (!preset) return;
+                    const { label, ...values } = preset;
+                    Object.assign(state.params, values);
+                    updateSurfaceButtons(key);
+                    syncUIWithParams();
+                    scheduleGenerate(true);
+                    showToast(`Applied ${label} surface preset`);
+                });
+            });
+
+            // Quick Scale Presets
+            document.querySelectorAll('.zoom-preset').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const z = parseFloat(btn.dataset.zoom);
+                    state.params.grooveScale = z;
+                    const el = document.getElementById('paramScale');
+                    el.value = String(z);
+                    document.getElementById('valScale').textContent = z.toFixed(1) + '×';
+                    updateSliderTrack(el);
+                    updateZoomButtons(z);
+                    updateSurfaceButtons('custom');
+                    updateLiveMetricsPill();
+                    scheduleGenerate(true);
+                });
+            });
+
+            // Bind all sliders with live track fill & double-click-to-reset
+            SLIDER_SPECS.forEach(spec => {
+                const el = document.getElementById(spec.id);
+                const valEl = document.getElementById(spec.valId);
+                if (!el || !valEl) return;
+
+                el.addEventListener('input', () => {
+                    const num = parseFloat(el.value);
+                    state.params[spec.key] = num;
+                    valEl.textContent = spec.fmt(num);
+                    updateSliderTrack(el);
+                    if (spec.surface) updateSurfaceButtons('custom');
+                    if (spec.key === 'luminosity') updateRgbReadout(state.params.colorHex);
+                    if (spec.key === 'grooveScale') updateZoomButtons(num);
+                    if (spec.key === 'repeat') updateThreeRepeat();
+                    updateLiveMetricsPill();
+                    if (spec.gen) scheduleGenerate(false);
+                });
+
+                el.addEventListener('dblclick', () => {
+                    const defVal = DEFAULT_PARAMS[spec.key];
+                    state.params[spec.key] = defVal;
+                    el.value = String(defVal);
+                    valEl.textContent = spec.fmt(defVal);
+                    updateSliderTrack(el);
+                    if (spec.key === 'luminosity') updateRgbReadout(state.params.colorHex);
+                    if (spec.key === 'grooveScale') updateZoomButtons(defVal);
+                    if (spec.key === 'repeat') updateThreeRepeat();
+                    updateLiveMetricsPill();
+                    if (spec.gen) scheduleGenerate(true);
+                    showToast(`Reset slider to realistic default (${spec.fmt(defVal)})`);
+                });
+            });
+
+            // Seed Controls
+            document.getElementById('paramSeed').addEventListener('change', (e) => {
+                const v = Math.max(1, Math.min(99999, parseInt(e.target.value, 10) || DEFAULT_PARAMS.seed));
+                e.target.value = String(v);
+                state.params.seed = v;
+                updateLiveMetricsPill();
+                scheduleGenerate(true);
+            });
+
+            document.getElementById('btnRandomSeed').addEventListener('click', () => {
+                const v = Math.floor(Math.random() * 90000) + 1000;
+                state.params.seed = v;
+                document.getElementById('paramSeed').value = String(v);
+                updateLiveMetricsPill();
+                scheduleGenerate(true);
+            });
+
+            // Reset All Defaults (Seed 42 Realistic Configuration)
+            document.getElementById('btnResetParams').addEventListener('click', () => {
+                Object.assign(state.params, DEFAULT_PARAMS);
+
+                document.querySelectorAll('.skin-preset').forEach((b, idx) => {
+                    b.classList.toggle('border-amber-500/60', idx === 0);
+                    b.classList.toggle('border-slate-800', idx !== 0);
+                });
+
+                updateRgbReadout(DEFAULT_PARAMS.colorHex, 'Macro Reference');
+                updateSurfaceButtons('realistic');
+                syncUIWithParams();
+                scheduleGenerate(true);
+                showToast('Reset to realistic skin defaults (Seed 42)');
+            });
+
+            // Keyboard Shortcuts (ignored while typing inside inputs)
+            window.addEventListener('keydown', (e) => {
+                if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
+                    return;
+                }
+                if (e.key === '1') setViewMode('3d');
+                else if (e.key === '2') setViewMode('2d');
+                else if (e.key === '3') setViewMode('all');
+                else if (e.key === 'r' || e.key === 'R') resetCamera();
+                else if (e.code === 'Space' && state.viewMode === '3d') {
+                    e.preventDefault();
+                    toggleAutoRotate();
+                }
+            });
+
+            setupLoupe();
+            syncUIWithParams();
+        }
+
+        // =========================================================================
+        // 8. BOOTSTRAP ON WINDOW LOAD
+        // =========================================================================
+        window.addEventListener('load', () => {
+            bindUI();
+            initThree();
+            animateThree();
+            generateAllMaps();
+        });
+    })();
+    </script>
+</body>
+</html>

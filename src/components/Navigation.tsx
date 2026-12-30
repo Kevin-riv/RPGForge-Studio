@@ -1,6 +1,7 @@
 import React from 'react';
 import { 
   Sparkles, 
+  Palette,
   User, 
   GitFork, 
   Backpack, 
@@ -29,6 +30,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 }) => {
   const tabs = [
     { id: 'foundry' as const, label: 'Character Foundry', icon: Sparkles },
+    { id: 'skin-studio' as const, label: 'Skin Studio', icon: Palette },
     { id: 'character' as const, label: 'Attributes & Stats', icon: User, badge: unspentAttributePoints > 0 ? `+${unspentAttributePoints}` : null },
     { id: 'skills' as const, label: 'Skill Tree', icon: GitFork, badge: unspentSkillPoints > 0 ? `${unspentSkillPoints}` : null },
     { id: 'inventory' as const, label: 'Inventory & Gear', icon: Backpack },

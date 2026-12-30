@@ -5,7 +5,6 @@ import { calculateGearBonuses } from '../../services/statCalculator';
 import {
   Shield,
   Sword,
-  Sparkles,
   Crown,
   Shirt,
   Footprints,
@@ -48,18 +47,18 @@ export const EquipmentPaperdoll: React.FC<EquipmentPaperdollProps> = ({
   ];
 
   return (
-    <div className="bg-[#18202d] rounded-2xl border border-[#2b374a] p-5 shadow-lg relative flex flex-col justify-between">
+    <div className="panel-gradient rounded-2xl border border-[#323840] p-5 shadow-xl relative flex flex-col justify-between">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#2b374a]">
+      <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#323840]">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-bold text-[#E0DED9] flex items-center gap-2">
             <span>Equipped Gear</span>
           </h3>
-          <p className="text-xs text-slate-400 font-mono">
+          <p className="text-xs text-[#969BA1] font-mono">
             Click any item to unequip back to inventory
           </p>
         </div>
-        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#222c3c] text-cyan-400 border border-cyan-800/30">
+        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1d2126] text-[#B29670] border border-[#323840]">
           9 Paperdoll Slots
         </span>
       </div>
@@ -85,8 +84,8 @@ export const EquipmentPaperdoll: React.FC<EquipmentPaperdollProps> = ({
                 onClick={() => item && onUnequip(slot)}
                 className={`w-20 h-20 rounded-xl flex flex-col items-center justify-center p-2 text-center transition-all cursor-pointer relative group ${
                   item
-                    ? `bg-[#222c3c] border-2 ${getRarityBorderColor(item.rarity)} shadow-md hover:scale-105 hover:bg-[#2c394c]`
-                    : 'bg-[#141a24] border-2 border-dashed border-[#2d384c] hover:border-[#478cbf] hover:bg-[#1a2230]'
+                    ? `bg-[#1d2126] border-2 ${getRarityBorderColor(item.rarity)} shadow-md hover:scale-105 hover:bg-[#26292d]`
+                    : 'bg-[#141619] border-2 border-dashed border-[#323840] hover:border-[#B29670] hover:bg-[#1d2126]'
                 }`}
               >
                 {item ? (
@@ -102,19 +101,19 @@ export const EquipmentPaperdoll: React.FC<EquipmentPaperdollProps> = ({
                       {item.slot === 'ring2' && '💍'}
                       {item.slot === 'amulet' && '📿'}
                     </div>
-                    <span className="text-[10px] font-bold text-slate-200 line-clamp-1 leading-tight">
+                    <span className="text-[10px] font-bold text-[#E0DED9] line-clamp-1 leading-tight">
                       {item.name}
                     </span>
 
                     {/* Quick unequip overlay icon */}
-                    <div className="absolute inset-0 bg-rose-950/70 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                    <div className="absolute inset-0 bg-rose-950/80 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
                       <X className="w-5 h-5 text-rose-300" />
                     </div>
                   </>
                 ) : (
                   <>
-                    <Icon className="w-5 h-5 text-slate-500 mb-1 group-hover:text-cyan-400 transition" />
-                    <span className="text-[10px] text-slate-400 font-mono font-medium">
+                    <Icon className="w-5 h-5 text-[#969BA1] mb-1 group-hover:text-[#B29670] transition" />
+                    <span className="text-[10px] text-[#969BA1] font-mono font-medium">
                       {label}
                     </span>
                   </>
@@ -126,8 +125,8 @@ export const EquipmentPaperdoll: React.FC<EquipmentPaperdollProps> = ({
       </div>
 
       {/* Equipment Stat Summary */}
-      <div className="mt-4 pt-3 border-t border-[#2b374a] bg-[#12161f] p-3 rounded-xl">
-        <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 font-mono">
+      <div className="mt-4 pt-3 border-t border-[#323840] bg-[#141619] p-3 rounded-xl border border-[#323840]">
+        <h4 className="text-[11px] font-bold text-[#969BA1] uppercase tracking-wider mb-2 font-mono">
           Total Gear Bonuses
         </h4>
         <div className="flex flex-wrap gap-1.5">
@@ -135,13 +134,13 @@ export const EquipmentPaperdoll: React.FC<EquipmentPaperdollProps> = ({
             Object.entries(gearBonuses).map(([stat, val]) => (
               <span
                 key={stat}
-                className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#202938] text-amber-300 border border-amber-800/30 font-semibold"
+                className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1d2126] text-[#D4B68C] border border-[#323840] font-semibold"
               >
                 +{val} {stat.replace(/([A-Z])/g, ' $1')}
               </span>
             ))
           ) : (
-            <span className="text-[11px] text-slate-500 italic">No gear equipped</span>
+            <span className="text-[11px] text-[#969BA1] italic">No gear equipped</span>
           )}
         </div>
       </div>
