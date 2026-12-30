@@ -1,31 +1,37 @@
 # RPGForge Development Roadmap
 
-## Core Platform & Studio
-- **Unified Studio & Foundry Shell**: Obsidian/Charcoal dark workspace with Forged Bronze accents, Attributes & Derived Stats calculator, Visual Skill Tree, Gear & Inventory, Combat Arena, Godot 4 GDScript/`.tres` Exporter, and RPG Sandbox v3.
-- **Character Foundry v0.47 (Stable Voxel Engine)**: 13 professions, layered wardrobe, 8-direction sprite rasterizer, 22 procedural animations, rigged/static GLB export.
+Reconciled master roadmap aligning existing procedural engine achievements (`m04.2-quad`, v21 SDF sculpt, native PBR Skin Studio) with the modular toolkit architecture (**Foundry → Core → Bridge → Sandbox**).
 
-## Procedural Character Engine Roadmap (8-Milestone Initiative)
+---
 
-Detailed architecture audits and milestone specifications:
-- [`docs/MILESTONE_01_PROCEDURAL_ENGINE_AUDIT_AND_ROADMAP.md`](docs/MILESTONE_01_PROCEDURAL_ENGINE_AUDIT_AND_ROADMAP.md)
-- [`docs/MILESTONE_02_PROCEDURAL_ANATOMY.md`](docs/MILESTONE_02_PROCEDURAL_ANATOMY.md)
-- [`docs/MILESTONE_02_5_ANATOMICAL_REFINEMENT.md`](docs/MILESTONE_02_5_ANATOMICAL_REFINEMENT.md)
-- [`docs/MILESTONE_04_2_INTEGRATION.md`](docs/MILESTONE_04_2_INTEGRATION.md)
+## Completed Foundation (`v0.10` – `v0.65`)
 
-- **Milestone 01: Procedural Character Engine Foundation (Completed)**
-  - Dual-engine architecture (`voxel` stable default + `procedural-mesh` experimental) driven by a common `CharacterDefinition` schema.
-  - Zero-dependency geometry utilities (`math`, `crossSection`, `meshBuilder`, `validation`).
-  - Watertight indexed procedural humanoid torso prototype with live experimental 3D viewport inside Character Foundry.
-- **Milestone 02: Full-Body Procedural Anatomy Engine (Completed)**
-  - Authoritative glTF/Godot Y-up metre conventions (`+Y` up, `+Z` front, `+X` left, `y=0` soles, Neutral A-Pose).
-  - Watertight single-component full-body mesh (`ManifoldCageBuilder` Hybrid Strategy C) across 8 presets, 3 LOD budgets, and 24 rig joint landmarks.
-- **Milestone 02.5: Anatomical Refinement & Surface Sculpting (Completed — Legacy Fallback Preserved)**
-  - Landmark-driven proportion model (`computeAnatomicalProportions`, `7.0–8.1` adult head-units).
-  - Layered spatial sculpting fields (`muscularity` vs. `bodyFat`, `anatomicalRefinement` toggle), 12 anatomical `regionIds`, discrete curvature proxy, and 100% 1:1 vertex/index correspondence across all 8 presets at all 3 LODs.
-  - Preserved as selectable fallback (`engineVersion: 'm02.5'`).
-- **Milestone 04.2: Pure-Quad Anatomy Integration & Three.js Viewport (Completed — Automated Tests & Offline PNG QA Passing; Live WebGL Click-Through Pending)**
-  - Pure-quad control cages, Catmull–Clark subdivision, BFS half-edge winding repair, orphan vertex pruning (`χ = 2`, `0` degenerate quads/tris, `0` unused verts), and monotone spline envelopes.
-  - Concentric parametric chest/pectoral portals, dimorphic head/jaw/nose/rounded C-pinna ears, 18-vertex shoulders, articulated 5-finger hands, and heel-turn 5-toe feet across 4 LODs (`npc-low`, `player-medium`, `hero-high`, `sculpting-preview`).
-  - Hardware-accelerated Three.js WebGL inspection viewport with SW fallback, section slicing + live circumference, Before/After & M/F split compare, and isolated GLB reference import (`35/35` tests passing).
-- **Next Milestones (03+): Detailed Facial Features, Hair, Clothing, Skinning & Procedural GLB Export**
-  - Finished eyes/eyelids/lips/expressions, hairstyles, layered clothing/armor shells, automated humanoid rig weights (`JOINTS_0`/`WEIGHTS_0`), animation retargeting, and procedural GLB export for Godot 4.2+.
+- **Milestone 01 (`v0.20`):** Dual-engine `CharacterDefinition` schema & router (`voxel` + `procedural-mesh`), zero-dependency geometry kernel, watertight lofted torso prototype (`docs/MILESTONE_01_PROCEDURAL_ENGINE_AUDIT_AND_ROADMAP.md`).
+- **Milestone 02 (`v0.30`):** Authoritative Y-up / +Z-forward metre conventions, `ManifoldCageBuilder` Strategy C watertight full-body mesh across 8 presets × 3 LODs, 24 skeletal rig landmarks (`docs/MILESTONE_02_PROCEDURAL_ANATOMY.md`).
+- **Milestone 02.5 (`v0.35`):** Landmark proportions (`computeAnatomicalProportions`), layered muscularity/adipose sculpt fields, 12 canonical `regionIds`, and 1:1 correspondence (`docs/MILESTONE_02_5_ANATOMICAL_REFINEMENT.md`).
+- **Milestone 04.2 (`v0.42`):** Pure-quad anatomy generator (`catmullClarkSubdivide`, BFS orientation repair, Euler `χ = 2`, 0 degenerate quads/tris), concentric chest portals, dimorphic cranium/nose/C-pinna ears, 5-finger hands & 5-toe feet across 4 LODs (`docs/MILESTONE_04_2_INTEGRATION.md`).
+- **Update 1 — Repository Stabilization & Native Skin Studio (`v0.50`):**
+  - C² v21 anatomical head/face/torso SDF shrinkwrap (`v21SdfSculpt.ts`) with uniform isotropic scale, tangent-plane quad relaxation, anti-pinch crease protection, and exact on-surface normal baking.
+  - Native React + Three.js **PBR Skin Studio** (`SkinStudioView.tsx`) powered by `src/engine/renderer/skinLayer.ts`, replacing the standalone HTML `<iframe>` and synchronizing live with `ExperimentalMeshPreview`.
+  - Repository cleanup (`README.md`, `ROADMAP.md`, `CHANGELOG.md`, `KNOWN_ISSUES.md` synced; redundant archives/HTML duplicates removed) and `.github/workflows/ci.yml`.
+- **Update 2 — Procedural Rigging, Core Animations & Real `.glb` Export (`v0.55`):**
+  - Deterministic region-constrained 24-bone vertex skinning (`src/engine/procedural/skinning.ts`: `JOINTS_0` / `WEIGHTS_0`, `0` zero-weight vertices, CPU Linear Blend Skinning evaluator).
+  - Native Three.js `SkinnedMesh` + live `SkeletonHelper` joints + `AnimationMixer` player inside `ExperimentalMeshPreview` supporting 8 core RPG clips (`Rest`, `Idle`, `Walk`, `Run`, `Slash (1H)`, `Two-Hand Strike`, `Cast`, `Block`) with speed control.
+  - Real `GLTFExporter` binary `.glb` exporter (`src/engine/exporter/glbExporter.ts`) bundling `COLOR_0` anatomical SSS vertex shading, tiled PBR skin `normalTexture`/`metallicRoughnessTexture`/`occlusionTexture`, 24-bone `Skeleton`, and all 8 `AnimationClip`s for Godot 4.2+.
+- **Update 3 — Modular Hair, Conformal Clothing & 8-Dir Sprite Rasterizer (`v0.60`):**
+  - Consolidated **PBR Skin Studio** exclusively inside **Character Foundry** (removed duplicate top navigation tab) and made native **Procedural Character** the default Foundry view without mounting the legacy HTML iframe unless explicitly selected.
+  - Added modular procedural hairstyles (`src/engine/procedural/wardrobe/hairGenerator.ts`) and conformal armor/tunic/robe/boot/glove shells (`src/engine/procedural/wardrobe/clothingGenerator.ts`) with boundary-safe face masking to eliminate skin clipping across animations and `.glb` export.
+  - Added unified 8-direction orthographic sprite rasterizer & Godot 4 `SpriteFrames` `.tres` exporter (`src/engine/exporter/spriteSheetExporter.ts`) with WebGL + CPU Z-buffer support.
+- **Update 4 — Unified Project Store (`RPGForgeProject`, `v0.65`, Current):**
+  - Added versioned multi-character `RPGForgeProject` schema (`src/types/project.ts`, `src/services/projectStore.ts`) with IndexedDB persistence, automatic legacy `localStorage` migration, portable `.rpgforge.json` export/import, and 30-step immutable undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Y`).
+  - Added `ProjectManagerModal`, header Character Switcher, Undo/Redo controls, shared custom Item Forge library, and Project Skin Library linking **Character Foundry ↔ PBR Skin Studio ↔ Character Sheet ↔ Inventory ↔ Godot Exporter**.
+
+---
+
+## Upcoming Updates (`v0.75` – `v1.00`)
+
+### **Update 5 — RPGForge Bridge & Godot 4 Addon Pack (`v0.75` – `v0.90`, Next)**
+- Complete downloadable Godot 4.2+ bundle (`addons/rpgforge/`) providing GDScript character loader, `AnimationTree` controller, `.tres` attribute/skill/item resources, and a playable verification `.tscn` scene.
+
+### **Update 6 — Pure-TS Rules Core, Combat Simulator & Narrative/Sandbox (`v0.90` – `v1.00`)**
+- Decouple rules calculations from React UI, add Monte Carlo balancing simulations in `CombatArena`, integrate NPC / branching Dialogue / Quest editors, migrate `SandboxView` from HTML iframe to native React/Three.js, and ship `v1.00` offline/web release.

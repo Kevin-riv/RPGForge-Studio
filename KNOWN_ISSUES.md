@@ -1,15 +1,12 @@
 # RPGForge Known Issues
 
-## Character Foundry
-- **Clothing Clipping**: Extreme body weight/height sliders can occasionally produce minor z-fighting with layered armor meshes.
-- **Two-Handed Grip Alignment**: Polearms and heavy two-handed weapons may require manual socket adjustment in Godot 3D inspector depending on character skeletal scale.
+## Legacy Iframe Migration Status
+- **Foundry Voxel Tab (`public/rpgforge_character_foundry_v0_47.html`):** Preserved purely as an opt-in **Legacy Voxel** tab inside Character Foundry (`FoundryView.tsx`); it is no longer mounted by default now that native TypeScript rigging, hair, conformal clothing, `.glb`, and 8-direction sprite export (`v0.60`) are live. Kept parity-tested (`tests/proceduralEngine.test.ts`).
+- **RPG Sandbox (`public/rpgforge_polished_v3.html`):** Still embedded as a prototype iframe pending migration to a native TypeScript `RPGForgeProject`-backed Sandbox (`v0.92+`).
+- **Two-Handed Grip & Extreme Cloth Clipping (v0.47 Voxel Engine):** Legacy v0.47 voxel assets with polearms can still show slight grip offsets or overlap under extreme voxel body sliders; prefer the native **Procedural Character** engine (`v0.60`) with boundary-safe skin masking.
 
-## Experimental Procedural Mesh Engine (Milestone 04.2 Pure-Quad)
-- **Neutral Craniofacial Base Only**: Finished eyes, eyelids, lips, facial expressions, and hairstyles remain intentionally deferred; Milestone 04.2 refines only skull, jaw, chin, cheekbone, brow, integrated nose, and rounded C-pinna ear base forms.
-- **Rig Weights, Clothing & Procedural GLB Export Deferred**: `JOINTS_0`/`WEIGHTS_0` skinning weights, animation retargeting, layered clothing/armor shells, and procedural GLB export are deferred (existing Character Foundry v0.47 voxel GLB export remains unchanged).
-- **Minor Anterior Axilla / Shoulder Transition Polish**: Offline closeup renders show a subtle crease fold where the anterior edge of the 18-vertex arm socket exits the torso wall; topology remains watertight, manifold (`χ = 2`), and zero-degenerate.
-- **Minor High-LOD Self-Intersections**: `npc-low` has `0` self-intersections across all 8 presets; `player-medium` retains a small single-digit self-intersection count in localized creases on heavier presets pending future contact-relaxation polish.
-- **Live Chromium WebGL Verification Pending**: Headless browser binaries (`chromium` / `playwright`) are unavailable in this container. Visual checks used offline software-rendered Before/After and closeup PNGs; live browser WebGL shader rendering and interactive UI click-through remain pending.
-
-## General
-- **Browser Audio/WebGL Context**: In very old browsers with hardware acceleration disabled, 3D CSS viewport rendering in the Sandbox may experience reduced frame rates.
+## Procedural Pure-Quad & PBR Skin Engine (`m04.2-quad` + `v21SdfSculpt`)
+- **Sandbox Prototype Isolation (`v0.92+` target):** Foundry, PBR Skin Studio, Character Sheet, Skills, Inventory, Combat Arena, and Godot Exporter now share the IndexedDB `RPGForgeProject` store (`v0.65`); `SandboxView` still runs the legacy `rpgforge_polished_v3.html` iframe until Update 6 migrates it to native React/Three.js.
+- **Hardware-Independent 8-Dir Sprite Rasterizer Fallback:** Software Z-buffer fallback renders per-vertex shaded spritesheets seamlessly when WebGL is unavailable; browser runs use full WebGL orthographic `RoomEnvironment` PBR + normal maps (`128px × 128px` cells).
+- **Minor Higher-LOD Crease Polish:** `npc-low` achieves `0` self-intersections across all 8 presets; heavier presets at higher subdivision retain minor localized socket creases pending contact-relaxation polish.
+- **Live Chromium WebGL Verification Pending in Container:** Headless Chromium/Playwright binaries are unavailable in this runtime container. Geometry, topology (`χ = 2`), C² SDF residuals, shader compilation strings, CPU LBS deformation, binary `.glb` structure, software Z-buffer sprite atlases, and `RPGForgeProject` persistence/undo logic are verified automatically (`npm test`), while live browser click-through runs on dev/user browsers.

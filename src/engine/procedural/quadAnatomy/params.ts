@@ -189,7 +189,7 @@ export function createDefaultQuadAnatomyControls(sex: 'male' | 'female'): QuadAn
       enabled: isF,
       headStrength: isF ? 1.0 : 0.0,
       torsoStrength: isF ? 1.0 : 0.0,
-      normalTransfer: isF ? 0.85 : 0.0,
+      normalTransfer: isF ? 0.94 : 0.0,
       waistPinch: 1.0,
       chestProjection: 1.0,
       gravitySag: 0.24,

@@ -682,12 +682,13 @@ export function seamlessRotatedVoronoi(
  * - `heightMap`, `aoMap`, `edgeMap`, `smoothnessMap`, `metallicMap`, `clearcoatMap`
  */
 export function createProceduralSkinTextures(
-  sizeOrParams: number | Partial<SkinPbrParams> = 256
+  sizeOrParams: number | Partial<SkinPbrParams> = 256,
+  overrideParams?: Partial<SkinPbrParams>
 ): ProceduralSkinTextureSet {
   const cfg: SkinPbrParams =
     typeof sizeOrParams === 'number'
-      ? { ...DEFAULT_SKIN_PBR_PARAMS, size: sizeOrParams }
-      : { ...DEFAULT_SKIN_PBR_PARAMS, ...sizeOrParams };
+      ? { ...DEFAULT_SKIN_PBR_PARAMS, ...overrideParams, size: sizeOrParams }
+      : { ...DEFAULT_SKIN_PBR_PARAMS, ...sizeOrParams, ...overrideParams };
 
   const size = cfg.size;
   const total = size * size;

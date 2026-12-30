@@ -73,6 +73,7 @@ export interface QuadBodyGenerationResult extends GenerationResult {
     enabled: boolean;
     bakeMs: number;
     projectedVertexCount: number;
+    meanResidualError: number;
   };
 }
 
@@ -558,6 +559,10 @@ function applyPostSubdivisionSculpt(
   }
 ): Float32Array {
   const ref = p.anatomicalRefinement;
+  const v21TorsoDamp = ctrl.v21Sculpt.enabled ? 1.0 - 0.88 * ctrl.v21Sculpt.torsoStrength : 1.0;
+  const v21HeadDamp = ctrl.v21Sculpt.enabled ? 1.0 - 0.92 * ctrl.v21Sculpt.headStrength : 1.0;
+  const refTorso = ref * v21TorsoDamp;
+  const refHead = ref * v21HeadDamp;
   const mus = p.muscularity;
   const fat = p.bodyFat;
   const musDef = mus * (1.0 - 0.72 * fat) * ref;
@@ -577,8 +582,8 @@ function applyPostSubdivisionSculpt(
     const reg = mesh.regionIds[i];
 
     if (ref > 0.005) {
-      // 1. Smooth C2 gluteal arch (no balloon shelf or cone pinch; blends cleanly into sacrum & hamstrings)
-      if (z < -0.015 && y > meta.yCrotch - 0.09 * sH && y < meta.yHip + 0.13 * sH) {
+      // 1. Smooth C2 gluteal arch (damped when v21 SDF handles pelvis/glutes)
+      if (refTorso > 0.01 && z < -0.015 && y > meta.yCrotch - 0.09 * sH && y < meta.yHip + 0.13 * sH) {
         const gCx = meta.hipW * 0.42;
         const gCy = meta.yHip - (0.008 + 0.012 * sexBlend) * sH;
         const gRx = (0.098 + 0.012 * ctrl.gluteVolume) * sH;
@@ -683,10 +688,9 @@ function applyPostSubdivisionSculpt(
         }
       }
 
-      // 7. Anatomical facial sculpting pass (balanced human profile matching OA3D references:
-      // gentle brow, clean orbital hollow & subtle eyelids, soft lips without muzzle protrusion,
-      // refined nasolabial & labiomental planes, sculpted chin).
-      if (y > meta.yChin - 0.01 * sH && z > 0.005 && mesh.subTags[i] < 10) {
+      // 7. Anatomical facial sculpting pass (damped cleanly when v21 C² head SDF is active
+      // so legacy facial bumps never double up against v21's exact eyelids, nose, and lips).
+      if (refHead > 0.01 && y > meta.yChin - 0.01 * sH && z > 0.005 && mesh.subTags[i] < 10) {
         const yf = (y - meta.yChin) / meta.headH;
         const eyeCx = 0.029 * sH;
         const eyeCy = 0.565;
@@ -1440,7 +1444,22 @@ export function generateQuadProceduralBody(
     let ly = lm.id === 'root' ? 0 : lm.position[1] + yOff;
     let lz = lm.position[2];
     if (v21Res) {
-      if (leftArmIds.has(lm.id)) {
+      const tw = ctrl.v21Sculpt.torsoStrength;
+      const hw = ctrl.v21Sculpt.headStrength;
+      if (lm.id === 'pelvis') {
+        ly = ly * (1 - tw) + (v21Res.alignedLandmarkY.pelvis + yOff) * tw;
+      } else if (lm.id === 'spine') {
+        ly = ly * (1 - tw) + (v21Res.alignedLandmarkY.spine + yOff) * tw;
+      } else if (lm.id === 'chest') {
+        ly = ly * (1 - tw) + (v21Res.alignedLandmarkY.chest + yOff) * tw;
+      } else if (lm.id === 'clavicle_L' || lm.id === 'clavicle_R') {
+        ly = ly * (1 - tw) + (v21Res.alignedLandmarkY.clavicle + yOff) * tw;
+      } else if (lm.id === 'neck') {
+        const nw = 0.5 * (tw + hw);
+        ly = ly * (1 - nw) + (v21Res.alignedLandmarkY.neck + yOff) * nw;
+      } else if (lm.id === 'head') {
+        ly = ly * (1 - hw) + (v21Res.alignedLandmarkY.head + yOff) * hw;
+      } else if (leftArmIds.has(lm.id)) {
         lx += v21Res.armShiftL[0];
         ly += v21Res.armShiftL[1];
         lz += v21Res.armShiftL[2];
@@ -1498,8 +1517,9 @@ export function generateQuadProceduralBody(
           enabled: true,
           bakeMs: v21Res.bakeMs,
           projectedVertexCount: v21Res.projectedVertexCount,
+          meanResidualError: v21Res.meanResidualError,
         }
-      : { enabled: false, bakeMs: 0, projectedVertexCount: 0 },
+      : { enabled: false, bakeMs: 0, projectedVertexCount: 0, meanResidualError: 0 },
     landmarks,
     warnings,
     stats: {

@@ -26,11 +26,14 @@ export interface RenderOptions {
   colorMode?: RenderColorMode;
   projection?: ProjectionMode;
   landmarks?: AnatomicalLandmark[];
+  transparentBackground?: boolean;
+  useVertexColorsDirectly?: boolean;
 }
 
 export interface ViewportRenderStats {
   renderMs: number;
   drawnTriangles: number;
+  foregroundPixels: number;
 }
 
 function linearToSrgbByte(c: number): number {
@@ -113,8 +116,8 @@ export class ProceduralViewportRenderer {
     }
 
     const pixels = new Uint32Array(img.data.buffer);
-    // Obsidian studio backdrop (#101215 in ABGR little-endian)
-    pixels.fill(0xff151210);
+    // Transparent clear for spritesheet cells or Obsidian studio backdrop (#101215 in ABGR)
+    pixels.fill(options.transparentBackground ? 0x00000000 : 0xff151210);
     const zb = this.zBuffer;
     zb.fill(-Infinity);
 
@@ -136,7 +139,7 @@ export class ProceduralViewportRenderer {
     }
 
     let skinColors: Float32Array | null = null;
-    if (colorMode === 'skin') {
+    if (colorMode === 'skin' && !options.useVertexColorsDirectly) {
       const lmCount = options.landmarks?.length ?? 0;
       const cached = this.skinColorCache.get(pos);
       if (cached && cached.colorsRef === col && cached.lmCount === lmCount) {
@@ -295,6 +298,9 @@ export class ProceduralViewportRenderer {
     fillL[2] /= fillLen;
 
     const getVertexColor = (vIdx: number): [number, number, number] => {
+      if (options.useVertexColorsDirectly && col && vIdx * 3 + 2 < col.length) {
+        return [col[vIdx * 3], col[vIdx * 3 + 1], col[vIdx * 3 + 2]];
+      }
       if (colorMode === 'clay') {
         return [0.56, 0.49, 0.42];
       }
@@ -451,10 +457,16 @@ export class ProceduralViewportRenderer {
       ctx.putImageData(img, 0, 0);
     }
 
+    let foregroundPixels = 0;
+    for (let i = 0; i < zb.length; i++) {
+      if (zb[i] > -Infinity) foregroundPixels++;
+    }
+
     const endMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return {
       renderMs: Math.max(0, endMs - startMs),
       drawnTriangles,
+      foregroundPixels,
     };
   }
 

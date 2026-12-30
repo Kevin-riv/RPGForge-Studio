@@ -53,10 +53,34 @@ import {
 import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer.ts';
 import * as THREE from 'three';
 import {
+  assembleCharacterWardrobe,
+  BONE_INDEX_BY_ID,
+  buildGodotSpriteFramesTres,
+  CORE_RPG_ANIMATION_NAMES,
+  buildCoreHumanoidAnimationClips,
+  buildThreeSkeletonFromLandmarks,
+  computeHumanoidSkinWeights,
+  DEFAULT_WARDROBE_CONFIG,
+  EIGHT_DIRECTIONS,
+  evaluateCpuLinearBlendSkinning,
+  exportCharacterToGlb,
+  generateProceduralHair,
+  hasAnyClothingEquipped,
+  parseGlbBinaryJson,
+  PROCEDURAL_HAIR_STYLES,
+  render8DirSpriteSheetSoftware,
+  stripAllClothing,
+  stripAllWardrobe,
+  WARDROBE_PRESETS,
+} from '../src/engine/index.ts';
+import {
+  SKIN_PROFILES,
+  SkinProfileId,
   applyTriplanarSkinShader,
   computeAnatomicalSkinColors,
   createProceduralSkinTextures,
 } from '../src/engine/renderer/skinLayer.ts';
+import { sanitizeSkinPbrParams } from '../src/components/foundry/useSharedSkinParams.ts';
 import { INITIAL_STATE } from '../src/data/initialState.ts';
 import { RPG_PRESETS } from '../src/data/presets.ts';
 
@@ -1195,6 +1219,10 @@ describe('Milestone 04.2: Pure-Quad Anatomy Engine, Adapter & LODs', () => {
     assert.equal(off.v21Metrics?.enabled, false);
     assert.equal(on.v21Metrics?.enabled, true);
     assert.ok((on.v21Metrics?.projectedVertexCount ?? 0) > 800);
+    assert.ok(
+      (on.v21Metrics?.meanResidualError ?? 1) < 0.0015,
+      `Expected sub-1.5mm v21 surface fidelity, got ${on.v21Metrics?.meanResidualError}`
+    );
     assert.equal(on.quadAudit.isWatertight, true);
     assert.equal(on.quadAudit.inconsistentOrientationEdgeCount, 0);
     assert.equal(on.quadAudit.eulerCharacteristic, 2);
@@ -1326,7 +1354,493 @@ describe('Procedural PBR Skin Layer', () => {
       texSet.dispose();
     }
   });
+
+  it('sanitizes shared SkinPbrParams and synthesizes all 7 PBR channels across all skin profiles', () => {
+    const sanitized = sanitizeSkinPbrParams({
+      colorHex: 'not-a-hex',
+      luminosity: 999,
+      grooveScale: -5,
+      repeat: 12,
+      seed: -10,
+      skinProfile: 'elf',
+    });
+    assert.match(sanitized.colorHex, /^#[0-9a-fA-F]{6}$/);
+    assert.equal(sanitized.luminosity, 50);
+    assert.equal(sanitized.grooveScale, 0.5);
+    assert.equal(sanitized.repeat, 4);
+    assert.equal(sanitized.seed, 1);
+    assert.equal(sanitized.skinProfile, 'elf');
+
+    for (const profileId of Object.keys(SKIN_PROFILES) as SkinProfileId[]) {
+      const tex = createProceduralSkinTextures(32, {
+        ...sanitized,
+        skinProfile: profileId,
+        size: 32,
+      });
+      try {
+        assert.ok(tex.diffuseMap && tex.normalMap && tex.heightMap && tex.aoMap);
+        assert.ok(tex.edgeMap && tex.smoothnessMap && tex.metallicMap && tex.clearcoatMap);
+        assert.equal(tex.profile?.id, profileId);
+      } finally {
+        tex.dispose();
+      }
+    }
+  });
 });
+
+describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', () => {
+  it('computes normalized 24-bone JOINTS_0 / WEIGHTS_0 skin weights without cross-limb leakage', () => {
+    for (const presetId of ['masculine-athletic', 'feminine-average'] as const) {
+      const res = generateQuadProceduralBody({ presetId, lodProfile: 'player-medium' });
+      const lms = res.landmarks ?? [];
+      assert.equal(lms.length, 24);
+
+      const skin = computeHumanoidSkinWeights(res.mesh, lms);
+      const vCount = res.mesh.positions.length / 3;
+
+      assert.equal(skin.audit.vertexCount, vCount);
+      assert.equal(skin.audit.boneCount, 24);
+      assert.equal(skin.audit.zeroWeightVertexCount, 0);
+      assert.ok(skin.audit.maxWeightSumError < 1e-4);
+
+      const regs = res.mesh.regionIds!;
+      const pos = res.mesh.positions;
+      const neckY = lms.find((l) => l.id === 'neck')!.position[1];
+      const ankleY = lms.find((l) => l.id === 'ankle_R')!.position[1];
+
+      for (let v = 0; v < vCount; v++) {
+        const b = v * 4;
+        let sum = 0;
+        for (let k = 0; k < 4; k++) {
+          const jIdx = skin.skinIndices[b + k];
+          const w = skin.skinWeights[b + k];
+          assert.ok(jIdx < 24, `Out-of-range joint index ${jIdx}`);
+          assert.ok(Number.isFinite(w) && w >= 0 && w <= 1.0001);
+          sum += w;
+        }
+        assert.ok(Math.abs(sum - 1) < 1e-4, `Vertex ${v} weight sum ${sum}`);
+
+        // Verify primary bone affinity on key anatomical zones
+        const primary = skin.skinIndices[b];
+        if (regs[v] === 0 && pos[v * 3 + 1] > neckY + 0.08) {
+          assert.equal(primary, BONE_INDEX_BY_ID.head, 'Crown/face vertices should bind to head bone');
+        }
+        if (regs[v] === 8 && pos[v * 3] > 0.1) {
+          assert.ok(
+            primary === BONE_INDEX_BY_ID.hand_L || primary === BONE_INDEX_BY_ID.wrist_L,
+            'Left hand vertices must bind to wrist_L/hand_L'
+          );
+        }
+        if (regs[v] === 11 && pos[v * 3] < -0.04 && pos[v * 3 + 1] < ankleY - 0.005) {
+          assert.ok(
+            primary === BONE_INDEX_BY_ID.foot_R || primary === BONE_INDEX_BY_ID.ankle_R,
+            'Right foot vertices below ankle must bind to ankle_R/foot_R'
+          );
+        }
+      }
+    }
+  });
+
+  it('deforms limbs smoothly via CPU Linear Blend Skinning while keeping stationary regions pinned', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+    const skin = computeHumanoidSkinWeights(res.mesh, lms);
+    const built = buildThreeSkeletonFromLandmarks(lms);
+
+    try {
+      // Rotate left elbow 90 deg forward (+Z)
+      const elL = built.boneById.get('elbow_L')!;
+      elL.rotation.x = -Math.PI / 2;
+      built.rootBone.updateMatrixWorld(true);
+      built.skeleton.update();
+
+      const deformed = evaluateCpuLinearBlendSkinning(
+        res.mesh.positions,
+        skin.skinIndices,
+        skin.skinWeights,
+        built.skeleton.boneMatrices
+      );
+
+      let maxHandDelta = 0;
+      let maxHeadDelta = 0;
+      let maxRightFootDelta = 0;
+      const regs = res.mesh.regionIds!;
+      const vCount = res.mesh.positions.length / 3;
+
+      for (let v = 0; v < vCount; v++) {
+        const d = Math.hypot(
+          deformed[v * 3] - res.mesh.positions[v * 3],
+          deformed[v * 3 + 1] - res.mesh.positions[v * 3 + 1],
+          deformed[v * 3 + 2] - res.mesh.positions[v * 3 + 2]
+        );
+        assert.ok(Number.isFinite(d));
+        if (regs[v] === 8 && res.mesh.positions[v * 3] > 0.1) {
+          maxHandDelta = Math.max(maxHandDelta, d);
+        } else if (regs[v] === 0) {
+          maxHeadDelta = Math.max(maxHeadDelta, d);
+        } else if (regs[v] === 11 && res.mesh.positions[v * 3] < -0.04) {
+          maxRightFootDelta = Math.max(maxRightFootDelta, d);
+        }
+      }
+
+      assert.ok(maxHandDelta > 0.15, `Expected left hand to move when elbow_L bends, got ${maxHandDelta}`);
+      assert.ok(maxHeadDelta < 1e-4, `Head must stay stationary during elbow bend, got ${maxHeadDelta}`);
+      assert.ok(maxRightFootDelta < 1e-4, `Right foot must stay stationary, got ${maxRightFootDelta}`);
+    } finally {
+      built.skeleton.dispose();
+    }
+  });
+
+  it('synthesizes all 8 finite RPG AnimationClips and exports valid Godot-ready binary .GLB', async () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'feminine-athletic',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+    const clips = buildCoreHumanoidAnimationClips(lms);
+
+    assert.equal(clips.length, CORE_RPG_ANIMATION_NAMES.length);
+    for (let i = 0; i < clips.length; i++) {
+      assert.equal(clips[i].name, CORE_RPG_ANIMATION_NAMES[i]);
+      assert.ok(clips[i].tracks.length >= 1);
+      for (const track of clips[i].tracks) {
+        assert.ok(track.values.every((val) => Number.isFinite(val)), `Non-finite keyframe in ${clips[i].name}:${track.name}`);
+      }
+    }
+
+    const exported = await exportCharacterToGlb(res.mesh, lms, {
+      characterName: 'Elara Test',
+      includeAnimations: true,
+    });
+    assert.ok(exported.byteLength > 20000);
+    assert.equal(exported.boneCount, 24);
+    assert.equal(exported.animationCount, 8);
+    assert.equal(exported.filename, 'elara_test.glb');
+
+    const glb = parseGlbBinaryJson(exported.buffer);
+    assert.equal(glb.magic, 0x46546c67);
+    assert.equal(glb.version, 2);
+
+    const skins = glb.json.skins as Array<{ joints: number[] }>;
+    assert.ok(Array.isArray(skins) && skins.length === 1);
+    assert.equal(skins[0].joints.length, 24);
+
+    const meshes = glb.json.meshes as Array<{ primitives: Array<{ attributes: Record<string, number> }> }>;
+    const attrs = meshes[0].primitives[0].attributes;
+    for (const req of ['POSITION', 'NORMAL', 'TEXCOORD_0', 'COLOR_0', 'JOINTS_0', 'WEIGHTS_0']) {
+      assert.ok(req in attrs, `Missing glTF vertex attribute ${req}`);
+    }
+
+    const anims = glb.json.animations as Array<{ name: string }>;
+    assert.equal(anims.length, 8);
+    assert.deepEqual(
+      anims.map((a) => a.name),
+      Array.from(CORE_RPG_ANIMATION_NAMES)
+    );
+  });
+});
+
+describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites & Tab Deduplication (v0.60)', () => {
+  it('keeps PBR Skin Studio inside Character Foundry with zero duplicate top-level nav tab', () => {
+    const rootDir = path.resolve(process.cwd());
+    const navSrc = fs.readFileSync(path.join(rootDir, 'src/components/Navigation.tsx'), 'utf8');
+    const typesSrc = fs.readFileSync(path.join(rootDir, 'src/types/rpg.ts'), 'utf8');
+    const foundrySrc = fs.readFileSync(
+      path.join(rootDir, 'src/components/foundry/FoundryView.tsx'),
+      'utf8'
+    );
+
+    assert.equal(navSrc.includes("id: 'skin-studio'"), false);
+    assert.equal(typesSrc.includes("'skin-studio'"), false);
+    assert.ok(foundrySrc.includes("activeMode === 'skin-studio'"));
+    assert.ok(foundrySrc.includes("activeMode === 'voxel' && ("));
+  });
+
+  it('generates finite rigged procedural hair meshes across all stylized hairstyles', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+
+    for (const style of PROCEDURAL_HAIR_STYLES) {
+      const piece = generateProceduralHair(
+        res.mesh,
+        lms,
+        style.id,
+        '#4a3222',
+        res.quadMesh.subTags
+      );
+      if (style.id === 'bald') {
+        assert.equal(piece, null);
+        continue;
+      }
+      assert.ok(piece, `Expected geometry for hair style ${style.id}`);
+      const vc = piece!.mesh.positions.length / 3;
+      assert.ok(vc > 60 && piece!.mesh.indices.length > 60);
+      assert.ok(piece!.mesh.positions.every((v) => Number.isFinite(v)));
+
+      for (let v = 0; v < vc; v++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) {
+          const j = piece!.skinIndices[v * 4 + k];
+          const w = piece!.skinWeights[v * 4 + k];
+          sum += w;
+          if (w <= 1e-5) continue;
+          assert.ok(
+            j === BONE_INDEX_BY_ID.head ||
+              j === BONE_INDEX_BY_ID.neck ||
+              j === BONE_INDEX_BY_ID.chest,
+            `Hair vertex bound to unexpected bone ${j}`
+          );
+        }
+        assert.ok(Math.abs(sum - 1) < 1e-4, `Hair vertex ${v} weight sum ${sum}`);
+      }
+    }
+  });
+
+  it('assembles conformal clothing shells with boundary-safe anti-clip skin masking on M & F bodies', () => {
+    for (const presetId of ['masculine-average', 'feminine-athletic'] as const) {
+      const res = generateQuadProceduralBody({
+        presetId,
+        lodProfile: 'npc-low',
+      });
+      const lms = res.landmarks!;
+      const knightPreset = WARDROBE_PRESETS.find((w) => w.id === 'knight')!;
+      const bundle = assembleCharacterWardrobe(
+        res.mesh,
+        lms,
+        {
+          ...DEFAULT_WARDROBE_CONFIG,
+          ...knightPreset.config,
+          hairStyle: 'short-crop',
+          hideCoveredSkin: true,
+        },
+        res.quadMesh.subTags
+      );
+
+      assert.equal(bundle.pieces.length, 6, 'Expected hair + top + bottom + boots + gloves + long cloak');
+      assert.ok(
+        bundle.hiddenBodyTriangleCount > 100,
+        `Expected hidden interior body triangles > 100, got ${bundle.hiddenBodyTriangleCount}`
+      );
+      assert.equal(
+        bundle.hiddenBodyTriangleCount + bundle.visibleBodyTriangleCount,
+        res.mesh.indices.length / 3
+      );
+
+      for (const piece of bundle.pieces) {
+        const vc = piece.mesh.positions.length / 3;
+        assert.ok(vc > 0 && piece.mesh.indices.length > 0);
+        assert.ok(piece.mesh.positions.every((v) => Number.isFinite(v)));
+        for (const idxVal of piece.mesh.indices) {
+          assert.ok(idxVal < vc);
+        }
+      }
+    }
+  });
+
+  it('rasterizes an 8-direction transparent spritesheet & valid Godot 4 SpriteFrames .tres', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'masculine-muscular',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+    const magePreset = WARDROBE_PRESETS.find((w) => w.id === 'mage')!;
+    const bundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      {
+        ...DEFAULT_WARDROBE_CONFIG,
+        ...magePreset.config,
+        hairStyle: 'long-flowing',
+      },
+      res.quadMesh.subTags
+    );
+
+    const spriteResult = render8DirSpriteSheetSoftware(res.mesh, lms, {
+      characterName: 'Aric Mage',
+      animationName: 'Walk',
+      framesPerDirection: 4,
+      cellSize: 64,
+      wardrobe: bundle,
+    });
+
+    assert.equal(spriteResult.manifest.columns, 8);
+    assert.equal(spriteResult.manifest.rows, 4);
+    assert.equal(spriteResult.manifest.atlasWidth, 512);
+    assert.equal(spriteResult.manifest.atlasHeight, 256);
+    assert.equal(spriteResult.manifest.nonEmptyFrames, 32);
+    assert.equal(spriteResult.pixels?.length, 512 * 256 * 4);
+
+    assert.ok(spriteResult.tresContent.includes('[gd_resource type="SpriteFrames"'));
+    for (const dir of EIGHT_DIRECTIONS) {
+      assert.ok(
+        spriteResult.tresContent.includes(`"name": &"walk_${dir.id.toLowerCase()}"`),
+        `Missing animation direction ${dir.id}`
+      );
+    }
+
+    const rebuildTres = buildGodotSpriteFramesTres(spriteResult.manifest);
+    assert.equal(rebuildTres, spriteResult.tresContent);
+  });
+
+  it('exports equipped wardrobe SkinnedMeshes shared onto the 24-bone .GLB rig', async () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+    const knightPreset = WARDROBE_PRESETS.find((w) => w.id === 'knight')!;
+    const bundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      {
+        ...DEFAULT_WARDROBE_CONFIG,
+        ...knightPreset.config,
+        hairStyle: 'side-part',
+      },
+      res.quadMesh.subTags
+    );
+
+    const exported = await exportCharacterToGlb(res.mesh, lms, {
+      characterName: 'Kael Knight',
+      wardrobe: bundle,
+      includeAnimations: true,
+    });
+    assert.equal(exported.meshCount, 7, 'Expected masked body + hair + 4 armor pieces + long cloak');
+    assert.equal(exported.boneCount, 24);
+    assert.equal(exported.animationCount, 8);
+
+    const glb = parseGlbBinaryJson(exported.buffer);
+    const meshes = glb.json.meshes as Array<{ name?: string }>;
+    assert.equal(meshes.length, 7);
+  });
+
+  it('strips all clothing cleanly back to 100% unmasked bare anatomy mesh', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+    const fullTris = res.mesh.indices.length / 3;
+    const knightPreset = WARDROBE_PRESETS.find((w) => w.id === 'knight')!;
+    const equippedCfg = {
+      ...DEFAULT_WARDROBE_CONFIG,
+      ...knightPreset.config,
+      hairStyle: 'short-crop' as const,
+      hideCoveredSkin: true,
+    };
+    assert.equal(hasAnyClothingEquipped(equippedCfg), true);
+
+    const clothed = assembleCharacterWardrobe(res.mesh, lms, equippedCfg, res.quadMesh.subTags);
+    assert.ok(clothed.pieces.length >= 6);
+    assert.ok(clothed.hiddenBodyTriangleCount > 0);
+
+    // Strip clothing only (hair remains, zero skin hidden!)
+    const noClothCfg = stripAllClothing(equippedCfg);
+    assert.equal(hasAnyClothingEquipped(noClothCfg), false);
+    const hairOnly = assembleCharacterWardrobe(res.mesh, lms, noClothCfg, res.quadMesh.subTags);
+    assert.equal(hairOnly.pieces.length, 1);
+    assert.equal(hairOnly.pieces[0].slot, 'hair');
+    assert.equal(hairOnly.hiddenBodyTriangleCount, 0);
+    assert.equal(hairOnly.visibleBodyTriangleCount, fullTris);
+    assert.equal(hairOnly.maskedBodyMesh.indices.length, res.mesh.indices.length);
+
+    // Strip clothing + hair (completely bare mesh!)
+    const bareCfg = stripAllWardrobe(equippedCfg);
+    const bare = assembleCharacterWardrobe(res.mesh, lms, bareCfg, res.quadMesh.subTags);
+    assert.equal(bare.pieces.length, 0);
+    assert.equal(bare.hiddenBodyTriangleCount, 0);
+    assert.equal(bare.visibleBodyTriangleCount, fullTris);
+  });
+
+  it('generates genuinely distinct 3D garment geometry across tops, skirt & cloaks (not just color swaps)', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'masculine-average',
+      lodProfile: 'npc-low',
+    });
+    const lms = res.landmarks!;
+    const sameColor = { clothColorHex: '#606870', trimColorHex: '#b89a64' };
+
+    const builds = (['tunic', 'ranger-vest', 'plate-cuirass', 'arcane-robe'] as const).map((top) => {
+      const b = assembleCharacterWardrobe(
+        res.mesh,
+        lms,
+        { ...DEFAULT_WARDROBE_CONFIG, ...sameColor, top },
+        res.quadMesh.subTags
+      );
+      assert.equal(b.pieces.length, 1);
+      const piece = b.pieces[0];
+      assert.ok(piece.mesh.normals.every((v) => Number.isFinite(v)));
+      return {
+        top,
+        tris: piece.mesh.indices.length / 3,
+        minY: piece.mesh.bounds.min[1],
+        maxY: piece.mesh.bounds.max[1],
+        width: piece.mesh.bounds.size[0],
+      };
+    });
+
+    // Every top must have a strictly distinct triangle count (genuine geometry differences)
+    const uniqueTris = new Set(builds.map((b) => b.tris));
+    assert.equal(uniqueTris.size, 4, `Expected 4 distinct geometries, got ${JSON.stringify(builds)}`);
+
+    const byTop = Object.fromEntries(builds.map((b) => [b.top, b]));
+    // Arcane robe must drape much closer to the ground than tunic & plate cuirass
+    assert.ok(
+      byTop['arcane-robe'].minY < byTop['plate-cuirass'].minY - 0.35,
+      `Expected arcane-robe skirt to extend well below plate-cuirass: ${JSON.stringify(byTop)}`
+    );
+    // Plate cuirass pauldrons & high gorget must stand taller & richer than fitted tunic
+    assert.ok(
+      byTop['plate-cuirass'].maxY > byTop['tunic'].maxY + 0.03,
+      `Expected plate-cuirass gorget/pauldrons taller than tunic: ${JSON.stringify(byTop)}`
+    );
+    assert.ok(
+      byTop['plate-cuirass'].tris > byTop['tunic'].tris + 500,
+      `Expected plate-cuirass multi-part armor to exceed tunic geometry: ${JSON.stringify(byTop)}`
+    );
+
+    // Adventurer & Ranger presets must differ structurally, not just by color
+    const advPreset = WARDROBE_PRESETS.find((w) => w.id === 'adventurer')!;
+    const rngPreset = WARDROBE_PRESETS.find((w) => w.id === 'ranger')!;
+    const advBundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      { ...DEFAULT_WARDROBE_CONFIG, ...advPreset.config, ...sameColor },
+      res.quadMesh.subTags
+    );
+    const rngBundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      { ...DEFAULT_WARDROBE_CONFIG, ...rngPreset.config, ...sameColor },
+      res.quadMesh.subTags
+    );
+    const advTotalTris = advBundle.pieces.reduce((s, p) => s + p.mesh.indices.length / 3, 0);
+    const rngTotalTris = rngBundle.pieces.reduce((s, p) => s + p.mesh.indices.length / 3, 0);
+    assert.notEqual(advTotalTris, rngTotalTris, 'Adventurer and Ranger must differ in geometry');
+
+    // Standalone pleated skirt & cloak generate finite meshes
+    const skirtBundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      { ...DEFAULT_WARDROBE_CONFIG, bottom: 'pleated-skirt', capeStyle: 'short-mantle' },
+      res.quadMesh.subTags
+    );
+    assert.equal(skirtBundle.pieces.length, 2);
+    for (const p of skirtBundle.pieces) {
+      assert.ok(p.mesh.positions.every((v) => Number.isFinite(v)));
+      assert.ok(p.mesh.normals.every((v) => Number.isFinite(v)));
+    }
+  });
+});
+
+
+
 
 
 

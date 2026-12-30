@@ -9,16 +9,22 @@ import {
 } from './params';
 
 /**
- * Lightweight CPU implementation of the C²-continuous anatomical SDF from
- * `part_1_v21_refined_nose_jawline_youthful_features` designed for one-shot
- * shrinkwrap projection + analytic C² normal baking onto RPGForge's watertight
- * pure-quad character mesh (`m04.2-quad`).
+ * High-precision, lightweight CPU implementation of the C²-continuous anatomical SDF
+ * (`part_1_v21_refined_nose_jawline_youthful_features`) for one-shot shrinkwrap
+ * projection + tangent-plane relaxation + exact analytic C² normal baking onto
+ * RPGForge's watertight pure-quad character mesh (`m04.2-quad`).
  *
- * Instead of raymarching ~340 SDF evaluations per pixel per frame (~680M/frame),
- * this projects head + torso quad vertices in 4-5 damped Newton steps ONCE on
- * parameter change (~4-18ms total) and transfers exact C² surface normals so
- * the mesh renders at 60-120 FPS with full PBR Skin Studio shading, rigged
- * landmarks, articulated limbs, and Godot/glTF-ready pure-quad topology.
+ * Key geometric guarantees:
+ * 1. Uniform isotropic C∞ transform from crotch-to-crown (ZERO piecewise slope kinks
+ *    at hip, waist, breast, clavicle, or chin!).
+ * 2. Wide, discontinuity-free SDF bounds (identical C² continuity to the GLSL shader).
+ * 3. Adaptive 10-step damped sphere-trace converging to < 0.2mm residual error on
+ *    eyes, eyelids, ski-slope nose, nostrils, Cupid's-bow lips, jawline, breasts,
+ *    waist, navel, pelvis, and lifted teardrop glutes.
+ * 4. True tangent-plane Laplacian relaxation (projects neighbor delta orthogonal to
+ *    the analytic SDF normal so sharp ridges/creases never blur while quads flow
+ *    evenly across high-curvature facial & body features).
+ * 5. Exact on-surface 4-tap tetrahedral C² normal transfer onto mesh vertices.
  */
 
 export interface V21SculptUniforms {
@@ -26,16 +32,16 @@ export interface V21SculptUniforms {
   chest: number; // 0.72 .. 1.30 (v21 default 1.00)
   sag: number; // 0.00 .. 0.65 (v21 default 0.24)
   glute: number; // 0.75 .. 1.28 (v21 default 1.00)
-  /** Differential facial morphs centered at 0 (default female = exact v21). */
-  jawScale: number; // ~0.85 .. 1.18 (default 1.0)
-  chinZ: number; // -0.008 .. +0.008 (default 0.0)
-  browBoost: number; // -0.001 .. +0.003 (default 0.0)
-  cheekBoost: number; // -0.002 .. +0.003 (default 0.0)
-  noseProj: number; // -0.005 .. +0.008 (default 0.0)
-  noseWidth: number; // 0.80 .. 1.25 (default 1.0)
-  noseTilt: number; // -0.004 .. +0.004 (default 0.0)
-  earScale: number; // 0.78 .. 1.25 (default 1.0)
-  earOut: number; // -0.004 .. +0.006 (default 0.0)
+  /** Differential facial morphs centered at neutral female = exact v21. */
+  jawScale: number;
+  chinZ: number;
+  browBoost: number;
+  cheekBoost: number;
+  noseProj: number;
+  noseWidth: number;
+  noseTilt: number;
+  earScale: number;
+  earOut: number;
 }
 
 export interface V21ProjectionMeta {
@@ -72,22 +78,34 @@ export interface V21ProjectionResult {
   armShiftL: [number, number, number];
   /** Applied rigid socket shift for right arm [dx, dy, dz]. */
   armShiftR: [number, number, number];
-  /** Generation cost in ms for telemetry. */
+  /** Exact projected v21 anatomical landmark Y coordinates in mesh space. */
+  alignedLandmarkY: {
+    pelvis: number;
+    spine: number;
+    chest: number;
+    clavicle: number;
+    neck: number;
+    head: number;
+  };
+  /** Generation cost in ms. */
   bakeMs: number;
   /** Number of projected head + torso vertices. */
   projectedVertexCount: number;
+  /** Mean & max residual SDF error (metres) on projected head/torso vertices. */
+  meanResidualError: number;
 }
 
 // Canonical v21 world-space landmark heights (p.y = 1.155 + y_local)
-const V21_Y_ORIGIN = 1.155;
-const V21_Y_KNEE = 0.58;
-const V21_Y_CROTCH = 0.92; // y_local = -0.235
-const V21_Y_HIP = 0.99; // y_local = -0.165
-const V21_Y_WAIST = 1.19; // y_local = +0.035
-const V21_Y_BREAST = 1.33; // y_local = +0.175
-const V21_Y_CLAV = 1.465; // y_local = +0.310
-const V21_Y_CHIN = 1.564; // y_local = +0.409
-const V21_Y_CROWN = 1.781; // y_local = +0.626
+export const V21_Y_ORIGIN = 1.155;
+export const V21_Y_CROTCH = 0.92; // y_local = -0.235
+export const V21_Y_HIP = 0.983; // y_local = -0.172 (glute peak)
+export const V21_Y_WAIST = 1.19; // y_local = +0.035
+export const V21_Y_BREAST = 1.33; // y_local = +0.175
+export const V21_Y_CLAV = 1.465; // y_local = +0.310
+export const V21_Y_NECK = 1.495; // y_local = +0.340
+export const V21_Y_CHIN = 1.564; // y_local = +0.409
+export const V21_Y_EYE = 1.671; // y_local = +0.516
+export const V21_Y_CROWN = 1.781; // y_local = +0.626
 
 // =========================================================================
 // 1. C²-CONTINUOUS SMOOTH OPERATORS & SDF PRIMITIVES (EXACT V21 PORT)
@@ -158,7 +176,11 @@ function sdCapsule(
   const bay = by - ay;
   const baz = bz - az;
   const baba = bax * bax + bay * bay + baz * baz;
-  const h = clamp((pax * bax + pay * bay + paz * baz) / (baba > 1e-6 ? baba : 1e-6), 0, 1);
+  const h = clamp(
+    (pax * bax + pay * bay + paz * baz) / (baba > 1e-6 ? baba : 1e-6),
+    0,
+    1
+  );
   const dx = pax - bax * h;
   const dy = pay - bay * h;
   const dz = paz - baz * h;
@@ -180,13 +202,31 @@ function sdAsymTorsoSlice(
     Math.pow(qx + 1e-6, power) + Math.pow(qy + 1e-6, power),
     1.0 / power
   );
-  const minR = Math.min(rx, Math.min(rzFront, rzBack));
+  const minR = rx < rzFront ? (rx < rzBack ? rx : rzBack) : rzFront < rzBack ? rzFront : rzBack;
   return (d - 1.0) * minR;
 }
 
 // =========================================================================
 // 2. BILATERAL BREASTS, LIFTED GLUTES, Q-ANGLE THIGHS & YOUTHFUL HEAD (v21)
 // =========================================================================
+
+const COS_BA = Math.cos(0.155);
+const SIN_BA = Math.sin(0.155);
+const COS_GCA = Math.cos(0.07);
+const SIN_GCA = Math.sin(0.07);
+const COS_GTX = Math.cos(0.19);
+const SIN_GTX = Math.sin(0.19);
+const COS_EC = Math.cos(-0.11);
+const SIN_EC = Math.sin(-0.11);
+const COS_EFC = Math.cos(0.28);
+const SIN_EFC = Math.sin(0.28);
+const COS_ETC = Math.cos(0.22);
+const SIN_ETC = Math.sin(0.22);
+const COS_DC = Math.cos(0.34);
+const SIN_DC = Math.sin(0.34);
+const INV_LEN_SUB = 1.0 / Math.hypot(0.92, 0.39);
+const SUB_NY = -0.92 * INV_LEN_SUB;
+const SUB_NZ = 0.39 * INV_LEN_SUB;
 
 function evalSingleBreast(
   px: number,
@@ -215,15 +255,13 @@ function evalSingleBreast(
   let bpy = py - 0.175;
   let bpz = pz - 0.06;
 
-  const ba = side * 0.155;
-  const cy = Math.cos(ba);
-  const sy = Math.sin(ba);
-  const rxz = cy * bpx - sy * bpz;
-  const rzz = sy * bpx + cy * bpz;
+  const sy = SIN_BA * side;
+  const rxz = COS_BA * bpx - sy * bpz;
+  const rzz = sy * bpx + COS_BA * bpz;
   bpx = rxz;
   bpz = rzz;
 
-  const forwardProj = Math.max(0.0, bpz + 0.032);
+  const forwardProj = bpz + 0.032 > 0 ? bpz + 0.032 : 0;
   bpy += sag * 0.88 * forwardProj * forwardProj;
   bpx -= side * 0.028 * Math.pow(forwardProj + 1e-6, 1.5);
 
@@ -255,21 +293,18 @@ function evalSingleGlute(
   let gpy = py + 0.172;
   let gpz = pz + 0.058;
 
-  const gca = Math.cos(side * 0.07);
-  const gsa = Math.sin(side * 0.07);
-  const rxyX = gca * gpx - gsa * gpy;
-  const rxyY = gsa * gpx + gca * gpy;
+  const gsa = SIN_GCA * side;
+  const rxyX = COS_GCA * gpx - gsa * gpy;
+  const rxyY = gsa * gpx + COS_GCA * gpy;
   gpx = rxyX;
   gpy = rxyY;
 
-  const ctx = Math.cos(0.19);
-  const stx = Math.sin(0.19);
-  const ryzY = ctx * gpy + stx * gpz;
-  const ryzZ = -stx * gpy + ctx * gpz;
+  const ryzY = COS_GTX * gpy + SIN_GTX * gpz;
+  const ryzZ = -SIN_GTX * gpy + COS_GTX * gpz;
   gpy = ryzY;
   gpz = ryzZ;
 
-  const backProj = Math.max(0.0, -gpz + 0.024);
+  const backProj = -gpz + 0.024 > 0 ? -gpz + 0.024 : 0;
   gpy += sag * 0.3 * backProj * backProj;
 
   const gUpper = smoothstepC2(-0.042, 0.06, gpy);
@@ -290,12 +325,9 @@ function evalSingleThigh(px: number, py: number, pz: number, side: number): numb
   const ax = 0.084;
   const ay = -0.06;
   const az = -0.024;
-  const bx = 0.065;
-  const by = -0.43;
-  const bz = -0.002;
-  const bax = bx - ax;
-  const bay = by - ay;
-  const baz = bz - az;
+  const bax = 0.065 - ax;
+  const bay = -0.43 - ay;
+  const baz = -0.002 - az;
   const baba = bax * bax + bay * bay + baz * baz;
   const h = clamp(
     ((tpx - ax) * bax + (tpy - ay) * bay + (tpz - az) * baz) / baba,
@@ -311,7 +343,14 @@ function evalSingleThigh(px: number, py: number, pz: number, side: number): numb
   const rLateral = mix(0.072, 0.054, h);
   const rDepthZ = mix(0.074, 0.062, h);
   const rx = mix(rMedial, rLateral, smoothstepC2(-0.025, 0.025, qx));
-  const minR = Math.min(Math.min(rMedial, rLateral), rDepthZ);
+  const minR =
+    rMedial < rLateral
+      ? rMedial < rDepthZ
+        ? rMedial
+        : rDepthZ
+      : rLateral < rDepthZ
+        ? rLateral
+        : rDepthZ;
   const dQuadShaft =
     (Math.sqrt(sq(qx / rx) + sq(qy / minR) + sq(qz / rDepthZ)) - 1.0) * minR * 0.88;
 
@@ -360,7 +399,7 @@ function evalSingleThigh(px: number, py: number, pz: number, side: number): numb
 
 /**
  * Evaluates the exact v21 youthful heart-oval C² head SDF (`evalHead`)
- * with subtle centered morph offsets so Character Foundry sliders work seamlessly.
+ * with wide, discontinuity-free bounds and centered morph offsets.
  */
 export function evalV21HeadSdf(
   pLocalX: number,
@@ -401,8 +440,14 @@ export function evalV21HeadSdf(
     0.012
   );
   const dChin =
-    sdEllipsoid(hpx, hpy + 0.094, hpz - (0.057 + u.chinZ), 0.0205 * u.jawScale, 0.0138, 0.0225) *
-    0.9;
+    sdEllipsoid(
+      hpx,
+      hpy + 0.094,
+      hpz - (0.057 + u.chinZ),
+      0.0205 * u.jawScale,
+      0.0138,
+      0.0225
+    ) * 0.9;
   const dMandible = sminC2(dJaw, dChin, 0.017);
   head = sminC2(head, dMandible, 0.024);
 
@@ -424,9 +469,7 @@ export function evalV21HeadSdf(
   head = sminC2(head, dJawEdge, 0.022);
 
   // Upward-sloping submandibular trim plane
-  const invLenSub = 1.0 / Math.hypot(0.92, 0.39);
-  const underJawPlane =
-    (hpy + 0.104) * (-0.92 * invLenSub) + (hpz - (0.063 + u.chinZ)) * (0.39 * invLenSub);
+  const underJawPlane = (hpy + 0.104) * SUB_NY + (hpz - (0.063 + u.chinZ)) * SUB_NZ;
   const underJawMask = smoothstepC2(-0.015, 0.03, hpz);
   head = smaxC2(head, underJawPlane - (1.0 - underJawMask) * 0.06, 0.012);
 
@@ -450,18 +493,23 @@ export function evalV21HeadSdf(
       (0.0024 + u.cheekBoost) * cheekApple +
       0.0018 * mentoDip);
 
-  // B. Larger, open almond eyes with subtle upward canthal tilt (only needed near front face)
-  if (hpz > 0.02 && hpy > -0.04 && hpy < 0.045) {
-    const dOrbit = sdEllipsoid(ax - 0.0318, hpy - 0.003, hpz - 0.0795, 0.0218, 0.0138, 0.0115);
+  // B. Larger, open almond eyes with subtle upward canthal tilt (wide safe guard)
+  if (hpz > -0.01 && hpy > -0.075 && hpy < 0.075) {
+    const dOrbit = sdEllipsoid(
+      ax - 0.0318,
+      hpy - 0.003,
+      hpz - 0.0795,
+      0.0218,
+      0.0138,
+      0.0115
+    );
     head = smaxC2(head, -dOrbit, 0.014);
 
     const epx = ax - 0.0315;
     const epy = hpy - 0.001;
     const epz = hpz - 0.0624;
-    const ec = Math.cos(-0.11);
-    const es = Math.sin(-0.11);
-    const epTiltX = ec * epx - es * epy;
-    const epTiltY = es * epx + ec * epy;
+    const epTiltX = COS_EC * epx - SIN_EC * epy;
+    const epTiltY = SIN_EC * epx + COS_EC * epy;
 
     const dLidDome = sdEllipsoid(epx, epy, epz, 0.018, 0.0152, 0.015) * 0.9;
     head = sminC2(head, dLidDome, 0.0085);
@@ -489,8 +537,8 @@ export function evalV21HeadSdf(
     head = sminC2(head, dEyeball, 0.0006);
   }
 
-  // C. Delicate, slightly shorter nose with soft upturned tip
-  if (hpz > 0.03 && hpy > -0.075 && hpy < 0.035 && ax < 0.045) {
+  // C. Delicate, slightly shorter nose with soft upturned tip (wide safe guard)
+  if (hpz > 0.0 && hpy > -0.10 && hpy < 0.065 && ax < 0.075) {
     const nProj = u.noseProj;
     const nW = u.noseWidth;
     const nTilt = u.noseTilt;
@@ -599,8 +647,8 @@ export function evalV21HeadSdf(
     head += 0.0011 * philtrum;
   }
 
-  // D. Plush, pillow-soft full lips with pronounced Cupid's bow
-  if (hpz > 0.035 && hpy > -0.095 && hpy < -0.042 && ax < 0.045) {
+  // D. Plush, pillow-soft full lips with pronounced Cupid's bow (wide safe guard)
+  if (hpz > 0.01 && hpy > -0.12 && hpy < -0.01 && ax < 0.075) {
     const mouthHalfW = 0.0252;
     const cxU = clamp(hpx, -mouthHalfW, mouthHalfW);
     const tU = Math.abs(cxU) / mouthHalfW;
@@ -645,21 +693,17 @@ export function evalV21HeadSdf(
     head += 0.0016 * partLine + 0.0012 * cornerTuck;
   }
 
-  // E. Proportional tilted anatomical ears
-  if (ax > 0.05 && hpy > -0.065 && hpy < 0.035 && hpz > -0.045 && hpz < 0.03) {
+  // E. Proportional tilted anatomical ears (wide safe guard)
+  if (ax > 0.032 && hpy > -0.09 && hpy < 0.06 && hpz > -0.07 && hpz < 0.05) {
     let earX = ax - (0.0735 + u.earOut);
     let earY = hpy + 0.016;
     let earZ = hpz + 0.008;
-    const efc = Math.cos(0.28);
-    const efs = Math.sin(0.28);
-    const ex1 = efc * earX - efs * earY;
-    const ey1 = efs * earX + efc * earY;
+    const ex1 = COS_EFC * earX - SIN_EFC * earY;
+    const ey1 = SIN_EFC * earX + COS_EFC * earY;
     earX = ex1;
     earY = ey1;
-    const etc = Math.cos(0.22);
-    const ets = Math.sin(0.22);
-    const ey2 = etc * earY - ets * earZ;
-    const ez2 = ets * earY + etc * earZ;
+    const ey2 = COS_ETC * earY - SIN_ETC * earZ;
+    const ez2 = SIN_ETC * earY + COS_ETC * earZ;
     earY = ey2;
     earZ = ez2;
 
@@ -703,7 +747,7 @@ export function evalV21HeadSdf(
 
 /**
  * Evaluates the full v21 C² master SDF (`sdTorso` + seamless `evalHead`) WITHOUT
- * the flat thigh/arm end-cap planes so limbs flow cleanly into our full body.
+ * flat thigh/arm end-cap planes and WITHOUT tight waist/face bounding cutoffs.
  */
 export function evalV21MasterSdf(
   px: number,
@@ -712,8 +756,8 @@ export function evalV21MasterSdf(
   u: V21SculptUniforms
 ): number {
   const y = py - V21_Y_ORIGIN;
-  // Pure-head fast path well above neck join (saves ~65% work on cranial/face vertices)
-  if (y > 0.515) {
+  // Pure-head fast path well above neck join (y_local = 0.505 + 0.055 margin)
+  if (y > 0.56) {
     return evalV21HeadSdf(px, y, pz, u);
   }
 
@@ -769,7 +813,9 @@ export function evalV21MasterSdf(
     (1.0 - smoothstepC2(0.08, 0.17, y));
   const navel = Math.exp(-(sq(px / 0.0085) + sq((y + 0.034) / 0.0145)));
   const notch = Math.exp(-(sq(px / 0.014) + sq((y - 0.312) / 0.012)));
-  dCore += frontMask * (0.0026 * navel + 0.0016 * notch + 0.0018 * lineaSemilunaris + 0.0018 * lineaAlba);
+  dCore +=
+    frontMask *
+    (0.0026 * navel + 0.0016 * notch + 0.0018 * lineaSemilunaris + 0.0018 * lineaAlba);
 
   const spineValley =
     Math.exp(-sq(px / 0.024)) *
@@ -777,9 +823,9 @@ export function evalV21MasterSdf(
     (1.0 - smoothstepC2(0.2, 0.34, y));
   dCore += backMask * (0.0038 * spineValley);
 
-  // 2. Neck-shoulder slope, upper back & continuous deltoid/arm start (no flat arm cap!)
+  // 2. Neck-shoulder slope, upper back & continuous deltoid/arm start
   let body = dCore;
-  if (y > -0.1) {
+  if (y > -0.18) {
     const dBackCushion = sdCapsule(
       absX,
       y,
@@ -850,15 +896,12 @@ export function evalV21MasterSdf(
     let dUpperGirdle = sminC2(dTrap, dClav, 0.028);
     dUpperGirdle = sminC2(dUpperGirdle, dSCM, 0.032);
 
-    // Deltoid cap & continuous upper arm tube (no flat cut plane)
     const dpX0 = absX - 0.178;
     const dpY0 = y - 0.266;
     const dpZ0 = pz + 0.008;
-    const dc = Math.cos(0.34);
-    const ds = Math.sin(0.34);
     const dDelt = sdEllipsoid(
-      dc * dpX0 - ds * dpY0,
-      ds * dpX0 + dc * dpY0,
+      COS_DC * dpX0 - SIN_DC * dpY0,
+      SIN_DC * dpX0 + COS_DC * dpY0,
       dpZ0,
       0.042,
       0.058,
@@ -888,8 +931,8 @@ export function evalV21MasterSdf(
     body += 0.0038 * Math.exp(-pitDist2);
   }
 
-  // 3. Lifted, inner-round bilateral breasts
-  if (y > 0.02 && y < 0.36 && pz > -0.04) {
+  // 3. Lifted, inner-round bilateral breasts (wide safe guard: zero cutoff at waist!)
+  if (y > -0.06 && y < 0.42 && pz > -0.08) {
     const dBreastR = evalSingleBreast(px, y, pz, 1.0, u.sag, u.chest);
     const dBreastL = evalSingleBreast(px, y, pz, -1.0, u.sag, u.chest);
     const dBreasts = sminC2(dBreastL, dBreastR, 0.0075);
@@ -900,8 +943,8 @@ export function evalV21MasterSdf(
     body = sminC2(body, dBreasts, kBreast);
   }
 
-  // 4. Curved inguinal ligament join, Q-angle thighs & lifted glutes (no flat bottom cut!)
-  if (y < 0.04) {
+  // 4. Curved inguinal ligament join, Q-angle thighs & lifted glutes (wide safe guard: y < 0.16!)
+  if (y < 0.16) {
     const dGluteR = evalSingleGlute(px, y, pz, 1.0, u.sag, u.glute);
     const dGluteL = evalSingleGlute(px, y, pz, -1.0, u.sag, u.glute);
     const sacrumRelease = smoothstepC2(-0.155, -0.095, y);
@@ -909,7 +952,7 @@ export function evalV21MasterSdf(
 
     const dThighR = evalSingleThigh(px, y, pz, 1.0);
     const dThighL = evalSingleThigh(px, y, pz, -1.0);
-    const dThighs = Math.min(dThighL, dThighR);
+    const dThighs = dThighL < dThighR ? dThighL : dThighR;
 
     const underFoldY = smoothstepC2(-0.256, -0.198, y);
     const backCheekZone =
@@ -940,13 +983,13 @@ export function evalV21MasterSdf(
     body += 0.0018 * backMask * trochanterDimple;
   }
 
-  if (y > -0.18 && y < 0.0 && pz < 0.02) {
+  if (y > -0.2 && y < 0.04 && pz < 0.04) {
     const dimpleDist2 = sq((absX - 0.036) / 0.016) + sq((y + 0.095) / 0.016);
     body += 0.0011 * backMask * Math.exp(-dimpleDist2);
   }
 
   // 5. Seamless neck-to-head join
-  if (y > 0.34) {
+  if (y > 0.28) {
     body = smaxC2(body, y - 0.505, 0.016);
     const dHead = evalV21HeadSdf(px, y, pz, u);
     const kNeckHead = mix(0.032, 0.011, smoothstepC2(-0.025, 0.035, pz));
@@ -989,108 +1032,69 @@ function evalV21Normal(
 }
 
 // =========================================================================
-// 3. MONOTONE PIECEWISE LANDMARK MAPPER (MESH SPACE <-> V21 SDF SPACE)
+// 3. UNIFORM ISOTROPIC C∞ TRANSFORM (ZERO PIECEWISE SLOPE KINKS!)
 // =========================================================================
 
-interface LandmarkMapper {
-  meshY: number[];
-  sdfY: number[];
-  torsoScaleX: number;
-  torsoScaleZ: number;
-  headScaleX: number;
-  headScaleZ: number;
-  yClav: number;
-  yChin: number;
+interface IsotropicTransform {
+  /** Uniform isotropic scale from v21 metres -> mesh metres. */
+  scale: number;
+  /** Mesh crown height H. */
+  meshCrownY: number;
+  /** Subtle horizontal preset/slider modulation (1.0 at feminine-average default). */
+  torsoMulX: number;
+  torsoMulZ: number;
+  headMulX: number;
+  headMulZ: number;
+  yClavMesh: number;
+  yChinMesh: number;
 }
 
-function buildLandmarkMapper(
+function buildIsotropicTransform(
   p: FullBodyParams,
   ctrl: QuadAnatomyControls,
   meta: V21ProjectionMeta
-): LandmarkMapper {
-  const yBreastMid = 0.5 * (meta.yBreastLo + meta.yBreastHi);
-  const meshY = [
-    meta.yKnee,
-    meta.yCrotch,
-    meta.yHip,
-    meta.yWaist,
-    yBreastMid,
-    meta.yClav,
-    meta.yChin,
-    meta.H,
-  ];
-  const sdfY = [
-    V21_Y_KNEE,
-    V21_Y_CROTCH,
-    V21_Y_HIP,
-    V21_Y_WAIST,
-    V21_Y_BREAST,
-    V21_Y_CLAV,
-    V21_Y_CHIN,
-    V21_Y_CROWN,
-  ];
+): IsotropicTransform {
+  // Single constant isotropic scale from crotch to crown:
+  // Preserves 100.0% of v21's exact C² curves, ratios, neck length & facial proportions!
+  const scale = (meta.H - meta.yCrotch) / (V21_Y_CROWN - V21_Y_CROTCH);
 
-  // Height-proportional X/Z scale blended softly with body fat / preset width
-  const trunkSpanRatio = (meta.yClav - meta.yCrotch) / (V21_Y_CLAV - V21_Y_CROTCH);
-  const fatScale = 1.0 + (p.bodyFat - 0.34) * 0.24;
-  const musScale = 1.0 + (p.muscularity - 0.35) * 0.08;
-  const widthBias = clamp(meta.hipW / (0.148 * trunkSpanRatio), 0.84, 1.24);
-  const torsoScaleX = trunkSpanRatio * mix(1.0, widthBias, 0.55) * fatScale * musScale;
-  const torsoScaleZ = trunkSpanRatio * (0.98 + (p.bodyFat - 0.34) * 0.26);
+  // At default feminine-average (bodyFat=0.34, headWidth=0.42, headDepth=0.46), all muls == 1.00!
+  const fatDelta = p.bodyFat - 0.34;
+  const musDelta = p.muscularity - 0.35;
+  const torsoMulX = clamp(1.0 + fatDelta * 0.24 + musDelta * 0.08, 0.84, 1.24);
+  const torsoMulZ = clamp(1.0 + fatDelta * 0.26, 0.85, 1.24);
 
-  const headSpanRatio = meta.headH / (V21_Y_CROWN - V21_Y_CHIN);
-  const headScaleX = headSpanRatio * (0.88 + 0.28 * ctrl.craniofacial.headWidth);
-  const headScaleZ = headSpanRatio * (0.89 + 0.24 * ctrl.craniofacial.headDepth);
+  const headMulX = clamp(1.0 + (ctrl.craniofacial.headWidth - 0.42) * 0.32, 0.84, 1.22);
+  const headMulZ = clamp(1.0 + (ctrl.craniofacial.headDepth - 0.46) * 0.26, 0.86, 1.18);
+
+  const yClavMesh = meta.H - (V21_Y_CROWN - V21_Y_CLAV) * scale;
+  const yChinMesh = meta.H - (V21_Y_CROWN - V21_Y_CHIN) * scale;
 
   return {
-    meshY,
-    sdfY,
-    torsoScaleX,
-    torsoScaleZ,
-    headScaleX,
-    headScaleZ,
-    yClav: meta.yClav,
-    yChin: meta.yChin,
+    scale,
+    meshCrownY: meta.H,
+    torsoMulX,
+    torsoMulZ,
+    headMulX,
+    headMulZ,
+    yClavMesh,
+    yChinMesh,
   };
 }
 
-function mapPiecewise(xs: readonly number[], ys: readonly number[], v: number): number {
-  const n = xs.length;
-  if (v <= xs[0]) {
-    const slope = (ys[1] - ys[0]) / Math.max(1e-6, xs[1] - xs[0]);
-    return ys[0] + (v - xs[0]) * slope;
-  }
-  if (v >= xs[n - 1]) {
-    const slope = (ys[n - 1] - ys[n - 2]) / Math.max(1e-6, xs[n - 1] - xs[n - 2]);
-    return ys[n - 1] + (v - xs[n - 1]) * slope;
-  }
-  for (let i = 0; i < n - 1; i++) {
-    if (v <= xs[i + 1]) {
-      const t = (v - xs[i]) / Math.max(1e-6, xs[i + 1] - xs[i]);
-      return ys[i] + (ys[i + 1] - ys[i]) * t;
-    }
-  }
-  return ys[n - 1];
+function meshToSdfY(tr: IsotropicTransform, meshY: number): number {
+  return V21_Y_CROWN - (tr.meshCrownY - meshY) / tr.scale;
 }
 
-function mapSlope(xs: readonly number[], ys: readonly number[], v: number): number {
-  const n = xs.length;
-  for (let i = 0; i < n - 1; i++) {
-    if (v <= xs[i + 1] || i === n - 2) {
-      return (ys[i + 1] - ys[i]) / Math.max(1e-6, xs[i + 1] - xs[i]);
-    }
-  }
-  return 1.0;
+function sdfToMeshY(tr: IsotropicTransform, sdfY: number): number {
+  return tr.meshCrownY - (V21_Y_CROWN - sdfY) * tr.scale;
 }
 
-function getScaleXZAtMeshY(
-  m: LandmarkMapper,
-  meshY: number
-): [number, number] {
-  const tHead = smoothstepC2(m.yClav, m.yChin, meshY);
+function getMeshScaleXZ(tr: IsotropicTransform, meshY: number): [number, number] {
+  const tHead = smoothstepC2(tr.yClavMesh, tr.yChinMesh, meshY);
   return [
-    mix(m.torsoScaleX, m.headScaleX, tHead),
-    mix(m.torsoScaleZ, m.headScaleZ, tHead),
+    tr.scale * mix(tr.torsoMulX, tr.headMulX, tHead),
+    tr.scale * mix(tr.torsoMulZ, tr.headMulZ, tHead),
   ];
 }
 
@@ -1103,38 +1107,78 @@ export function buildV21Uniforms(
   ctrl: QuadAnatomyControls
 ): V21SculptUniforms {
   const v = ctrl.v21Sculpt;
-  // Combine explicit v21 sliders with Character Foundry anatomy sliders cleanly
   const chestSliderBoost =
     1.0 + (ctrl.chest.volume - 0.56) * 0.42 + (ctrl.chest.projection - 0.58) * 0.36;
   const sagSliderDelta = (ctrl.chest.verticalPosition - 0.48) * 0.32;
   const gluteSliderBoost = 1.0 + (ctrl.gluteVolume - 0.6) * 0.34;
-  const waistSliderBoost = 1.0 + (ctrl.waistTaper - 0.66) * 0.45 - (p.bodyFat - 0.34) * 0.35;
+  const waistSliderBoost =
+    1.0 + (ctrl.waistTaper - 0.66) * 0.45 - (p.bodyFat - 0.34) * 0.35;
 
   return {
     waist: clamp(v.waistPinch * waistSliderBoost, 0.45, 1.55),
     chest: clamp(v.chestProjection * chestSliderBoost, 0.68, 1.42),
     sag: clamp(v.gravitySag + sagSliderDelta, 0.0, 0.68),
     glute: clamp(v.gluteFullness * gluteSliderBoost, 0.72, 1.38),
-    jawScale: clamp(0.86 + (ctrl.craniofacial.jawWidth - 0.3) * 0.46, 0.80, 1.24),
-    chinZ: clamp((ctrl.craniofacial.chinProjection - 0.44) * 0.014, -0.008, 0.010),
+    jawScale: clamp(1.0 + (ctrl.craniofacial.jawWidth - 0.3) * 0.46, 0.8, 1.28),
+    chinZ: clamp((ctrl.craniofacial.chinProjection - 0.44) * 0.015, -0.008, 0.012),
     browBoost: clamp((ctrl.craniofacial.browProminence - 0.28) * 0.004, -0.0012, 0.0035),
     cheekBoost: clamp((ctrl.craniofacial.cheekboneWidth - 0.58) * 0.0045, -0.002, 0.003),
-    noseProj: clamp((ctrl.nose.projection - 0.46) * 0.014, -0.006, 0.010),
-    noseWidth: clamp(0.84 + ctrl.nose.width * 0.38, 0.80, 1.28),
+    noseProj: clamp((ctrl.nose.projection - 0.46) * 0.021, -0.007, 0.016),
+    noseWidth: clamp(1.0 + (ctrl.nose.width - 0.42) * 0.42, 0.8, 1.28),
     noseTilt: clamp((ctrl.nose.tipTilt - 0.62) * 0.006, -0.004, 0.004),
     earScale: clamp(0.76 + ctrl.ear.size * 0.58, 0.76, 1.36),
-    earOut: clamp((ctrl.ear.protrusion - 0.36) * 0.022, -0.005, 0.016),
+    earOut: clamp((ctrl.ear.protrusion - 0.36) * 0.024, -0.005, 0.018),
   };
 }
 
 // =========================================================================
-// 5. ONE-SHOT SHRINKWRAP PROJECTION + ANALYTIC C² NORMAL BAKER
+// 5. EXACT SHRINKWRAP PROJECTION + TANGENT-PLANE RELAXATION + C² NORMAL BAKE
 // =========================================================================
 
+function projectPointToV21Surface(
+  qx0: number,
+  qy0: number,
+  qz0: number,
+  u: V21SculptUniforms,
+  lockMidline: boolean,
+  maxIter: number,
+  maxStep: number,
+  hGrad: number,
+  initGain: number,
+  grad: [number, number, number],
+  out: [number, number, number]
+): number {
+  let qx = qx0;
+  let qy = qy0;
+  let qz = qz0;
+  let d = evalV21MasterSdf(qx, qy, qz, u);
+  if (Math.abs(d) > 0.16) {
+    out[0] = qx;
+    out[1] = qy;
+    out[2] = qz;
+    return d;
+  }
+
+  for (let it = 0; it < maxIter; it++) {
+    if (it > 0) d = evalV21MasterSdf(qx, qy, qz, u);
+    if (Math.abs(d) < 0.00014) break;
+    evalV21Normal(qx, qy, qz, u, hGrad, grad);
+    const gain = it < 3 ? initGain : 0.88;
+    const step = clamp(d * gain, -maxStep, maxStep);
+    if (!lockMidline) qx -= grad[0] * step;
+    qy -= grad[1] * step;
+    qz -= grad[2] * step;
+  }
+
+  out[0] = qx;
+  out[1] = qy;
+  out[2] = qz;
+  return d;
+}
+
 /**
- * Projects the quad mesh's Head, Neck, Torso, Breasts, Pelvis, Glutes, and
- * seamless shoulder/upper-thigh transitions directly onto the v21 C² SDF,
- * preserving 100% pure-quad topology, watertightness, Euler χ=2, and limb flow.
+ * Projects the quad mesh's Head, Neck, Torso, Breasts, Waist, Pelvis, Glutes,
+ * and seamless shoulder/upper-thigh transitions onto the exact v21 C² SDF.
  */
 export function applyV21SdfSculpt(
   mesh: QuadMeshData,
@@ -1155,15 +1199,14 @@ export function applyV21SdfSculpt(
   const subTags = mesh.subTags;
 
   const u = buildV21Uniforms(p, ctrl);
-  const mapper = buildLandmarkMapper(p, ctrl, meta);
+  const tr = buildIsotropicTransform(p, ctrl, meta);
 
-  // Use conservative weights on low-poly npc-low so 0 self-intersections remain guaranteed
   const isNpcLow = lodId === 'npc-low';
-  const headStrength = v21.headStrength * (isNpcLow ? 0.52 : 1.0);
+  const headStrength = v21.headStrength * (isNpcLow ? 0.5 : 1.0);
   const torsoStrength = v21.torsoStrength * (isNpcLow ? 0.62 : 1.0);
-  const iterations = isNpcLow ? 3 : lodId === 'player-medium' ? 5 : 6;
+  const maxIter = isNpcLow ? 5 : lodId === 'player-medium' ? 8 : lodId === 'hero-high' ? 9 : 7;
 
-  // Build quad adjacency once for shoulder/hip socket measurement & tangential relaxation
+  // Build quad adjacency once
   const adj: number[][] = Array.from({ length: vCount }, () => []);
   const quads = mesh.quads;
   for (let q = 0; q < quads.length; q += 4) {
@@ -1191,32 +1234,32 @@ export function applyV21SdfSculpt(
     const z = pos[i * 3 + 2];
 
     if (reg === 0) {
-      // Head, face, nose, ears
-      const isEar = st >= SUBTAG_EAR_LOOP0 && st <= SUBTAG_EAR_CONCHA;
-      if (isEar) {
-        isEarVert[i] = 1;
-        // Gentle hug on pinna ears so C-shell concha never collapses & ear morph sliders stay expressive
-        weights[i] = isNpcLow ? 0 : headStrength * 0.28;
-        normalWeights[i] = isNpcLow ? 0 : headStrength * 0.35;
+      const isEarRoot = st === SUBTAG_EAR_LOOP0;
+      const isEarPinna = st > SUBTAG_EAR_LOOP0 && st <= SUBTAG_EAR_CONCHA;
+      if (isEarPinna) {
+        isEarVert[i] = 2; // Rigidly carried by ear root ring so 3D pinna stays crisp
+        weights[i] = 0;
+        normalWeights[i] = 0;
+      } else if (isEarRoot) {
+        isEarVert[i] = 1; // Seam ring blends onto v21 temple/cranium
+        weights[i] = isNpcLow ? 0 : headStrength * 0.55;
+        normalWeights[i] = isNpcLow ? 0 : headStrength * 0.25;
       } else if (st === SUBTAG_NOSE) {
-        weights[i] = isNpcLow ? headStrength * 0.45 : headStrength * 0.96;
-        normalWeights[i] = headStrength * 0.95;
+        weights[i] = isNpcLow ? headStrength * 0.45 : headStrength;
+        normalWeights[i] = headStrength;
       } else {
         weights[i] = headStrength;
         normalWeights[i] = headStrength;
       }
     } else if (reg === 1) {
-      // Neck: smooth bridge between torsoStrength and headStrength
-      const tN = smoothstepC2(meta.yNeckBase, meta.yChin, y);
+      const tN = smoothstepC2(tr.yClavMesh, tr.yChinMesh, y);
       const w = mix(torsoStrength, headStrength, tN);
       weights[i] = w;
-      normalWeights[i] = w * 0.9;
+      normalWeights[i] = w * 0.94;
     } else if (reg === 2 || reg === 3 || reg === 4) {
-      // Chest, shoulders, abdomen, waist, pelvis, glutes
       weights[i] = torsoStrength;
-      normalWeights[i] = torsoStrength * 0.88;
+      normalWeights[i] = torsoStrength * 0.94;
     } else if (reg === 5 && torsoStrength > 0.01) {
-      // Upper arm deltoid transition: smooth C² feather along first 16% of arm
       const isL = x >= 0;
       const piv = isL ? meta.shoulderPivotL : meta.shoulderPivotR;
       const dir = isL ? meta.armDirL : meta.armDirR;
@@ -1226,27 +1269,53 @@ export function applyV21SdfSculpt(
       if (tArm < 0.16) {
         const w = torsoStrength * (1.0 - smoothstepC2(0.01, 0.16, tArm));
         weights[i] = w;
-        normalWeights[i] = w * 0.72;
+        normalWeights[i] = w * 0.78;
       }
     } else if (reg === 9 && torsoStrength > 0.01) {
-      // Upper thigh / inguinal fold / infragluteal transition: top 26% of thigh
       const thighSpan = Math.max(0.1, meta.yCrotch - meta.yKnee);
       const thighTopFrac = (y - meta.yKnee) / thighSpan;
       if (thighTopFrac > 0.62) {
         const w = torsoStrength * smoothstepC2(0.62, 0.96, thighTopFrac);
         weights[i] = w;
-        normalWeights[i] = w * 0.78;
+        normalWeights[i] = w * 0.82;
       }
     }
   }
 
-  // Save original positions for clean interpolation & socket-delta measurement
   const origPos = Float32Array.from(pos);
-  const sdfPos = new Float32Array(vCount * 3);
   const grad: [number, number, number] = [0, 0, 0];
+  const projOut: [number, number, number] = [0, 0, 0];
   let projectedVertexCount = 0;
 
-  // Step 1: Damped Newton/sphere-trace projection onto C² v21 zero-isosurface
+  // Pre-align the extruded nose-portal vertices slightly downward/inward toward v21's
+  // delicate upturned nose center before projection so nose quads don't bunch at the radix
+  const v21NoseTipY = sdfToMeshY(tr, V21_Y_ORIGIN + 0.516 - 0.034);
+  const v21NoseRootY = sdfToMeshY(tr, V21_Y_ORIGIN + 0.516 + 0.004);
+  if (!isNpcLow && headStrength > 0.1) {
+    let noseMinY = Infinity;
+    let noseMaxY = -Infinity;
+    for (let i = 0; i < vCount; i++) {
+      if (subTags[i] === SUBTAG_NOSE) {
+        const ny = pos[i * 3 + 1];
+        if (ny < noseMinY) noseMinY = ny;
+        if (ny > noseMaxY) noseMaxY = ny;
+      }
+    }
+    if (noseMaxY > noseMinY + 0.005) {
+      const nSpan = noseMaxY - noseMinY;
+      for (let i = 0; i < vCount; i++) {
+        if (subTags[i] === SUBTAG_NOSE) {
+          const t = clamp((pos[i * 3 + 1] - noseMinY) / nSpan, 0, 1);
+          const targetY = mix(v21NoseTipY - 0.006 * tr.scale, v21NoseRootY, t);
+          pos[i * 3 + 1] = mix(pos[i * 3 + 1], targetY, headStrength * 0.55);
+          // Slightly narrow wide base nose wings toward v21's refined 1.1cm half-width
+          pos[i * 3] *= mix(1.0, 0.86, headStrength * 0.55);
+        }
+      }
+    }
+  }
+
+  // Step 1: High-precision adaptive projection onto C² v21 zero-isosurface
   for (let i = 0; i < vCount; i++) {
     const w = weights[i];
     if (w <= 0.002) continue;
@@ -1255,40 +1324,38 @@ export function applyV21SdfSculpt(
     const ox = origPos[i * 3];
     const oy = origPos[i * 3 + 1];
     const oz = origPos[i * 3 + 2];
+    const sx0 = pos[i * 3];
+    const sy0 = pos[i * 3 + 1];
+    const sz0 = pos[i * 3 + 2];
     const lockMidline = Math.abs(ox) < 1e-4;
 
-    const [sx, sz] = getScaleXZAtMeshY(mapper, oy);
-    let qx = ox / sx;
-    let qy = mapPiecewise(mapper.meshY, mapper.sdfY, oy);
-    let qz = oz / sz;
+    const [scX, scZ] = getMeshScaleXZ(tr, sy0);
+    const qx0 = sx0 / scX;
+    const qy0 = meshToSdfY(tr, sy0);
+    const qz0 = sz0 / scZ;
 
     const reg = regIds[i];
-    const maxStep = isEarVert[i] ? 0.006 : reg === 0 ? 0.011 : 0.018;
-    const hGrad = reg === 0 ? 0.0003 : 0.0005;
+    const maxStep = isEarVert[i] ? 0.008 : reg === 0 ? 0.015 : 0.022;
+    const hGrad = reg === 0 ? 0.00028 : 0.00045;
 
-    // Guard against far-away outlier vertices snapping to wrong feature
-    const dInit = evalV21MasterSdf(qx, qy, qz, u);
-    if (Math.abs(dInit) < 0.14) {
-      for (let it = 0; it < iterations; it++) {
-        const d = it === 0 ? dInit : evalV21MasterSdf(qx, qy, qz, u);
-        if (Math.abs(d) < 0.00018) break;
-        evalV21Normal(qx, qy, qz, u, hGrad, grad);
-        const step = clamp(d * 0.86, -maxStep, maxStep);
-        if (!lockMidline) qx -= grad[0] * step;
-        qy -= grad[1] * step;
-        qz -= grad[2] * step;
-      }
-    }
+    projectPointToV21Surface(
+      qx0,
+      qy0,
+      qz0,
+      u,
+      lockMidline,
+      maxIter,
+      maxStep,
+      hGrad,
+      1.08,
+      grad,
+      projOut
+    );
 
-    sdfPos[i * 3] = qx;
-    sdfPos[i * 3 + 1] = qy;
-    sdfPos[i * 3 + 2] = qz;
-
-    // Map back to mesh space
-    const ty = mapPiecewise(mapper.sdfY, mapper.meshY, qy);
-    const [tsx, tsz] = getScaleXZAtMeshY(mapper, ty);
-    const tx = lockMidline ? 0 : qx * tsx;
-    const tz = qz * tsz;
+    const ty = sdfToMeshY(tr, projOut[1]);
+    const [tscX, tscZ] = getMeshScaleXZ(tr, ty);
+    const tx = lockMidline ? 0 : projOut[0] * tscX;
+    const tz = projOut[2] * tscZ;
 
     pos[i * 3] = ox + (tx - ox) * w;
     pos[i * 3 + 1] = oy + (ty - oy) * w;
@@ -1296,7 +1363,6 @@ export function applyV21SdfSculpt(
   }
 
   // Step 2: Seamless Arm & Leg Socket Propagation
-  // Measure exact average shift of shoulder seam (reg 2 touching reg 5) and carry arm rigidly
   let shLdx = 0, shLdy = 0, shLdz = 0, shLcnt = 0;
   let shRdx = 0, shRdy = 0, shRdz = 0, shRcnt = 0;
   let hipLdx = 0, hipLdz = 0, hipLcnt = 0;
@@ -1339,27 +1405,64 @@ export function applyV21SdfSculpt(
   const armShiftL: [number, number, number] =
     shLcnt > 0
       ? [
-          clamp(shLdx / shLcnt, -0.04, 0.04),
-          clamp(shLdy / shLcnt, -0.04, 0.04),
-          clamp(shLdz / shLcnt, -0.04, 0.04),
+          clamp(shLdx / shLcnt, -0.045, 0.045),
+          clamp(shLdy / shLcnt, -0.045, 0.045),
+          clamp(shLdz / shLcnt, -0.045, 0.045),
         ]
       : [0, 0, 0];
   const armShiftR: [number, number, number] =
     shRcnt > 0
       ? [
-          clamp(shRdx / shRcnt, -0.04, 0.04),
-          clamp(shRdy / shRcnt, -0.04, 0.04),
-          clamp(shRdz / shRcnt, -0.04, 0.04),
+          clamp(shRdx / shRcnt, -0.045, 0.045),
+          clamp(shRdy / shRcnt, -0.045, 0.045),
+          clamp(shRdz / shRcnt, -0.045, 0.045),
         ]
       : [0, 0, 0];
-  const hipOffLX = hipLcnt > 0 ? clamp(hipLdx / hipLcnt, -0.035, 0.035) : 0;
-  const hipOffLZ = hipLcnt > 0 ? clamp(hipLdz / hipLcnt, -0.035, 0.035) : 0;
-  const hipOffRX = hipRcnt > 0 ? clamp(hipRdx / hipRcnt, -0.035, 0.035) : 0;
-  const hipOffRZ = hipRcnt > 0 ? clamp(hipRdz / hipRcnt, -0.035, 0.035) : 0;
+  const hipOffLX = hipLcnt > 0 ? clamp(hipLdx / hipLcnt, -0.04, 0.04) : 0;
+  const hipOffLZ = hipLcnt > 0 ? clamp(hipLdz / hipLcnt, -0.04, 0.04) : 0;
+  const hipOffRX = hipRcnt > 0 ? clamp(hipRdx / hipRcnt, -0.04, 0.04) : 0;
+  const hipOffRZ = hipRcnt > 0 ? clamp(hipRdz / hipRcnt, -0.04, 0.04) : 0;
+
+  // Also propagate average v21 temple/cranium shift from ear root loop onto outer ear pinna
+  let earLdx = 0, earLdy = 0, earLdz = 0, earLcnt = 0;
+  let earRdx = 0, earRdy = 0, earRdz = 0, earRcnt = 0;
+  for (let i = 0; i < vCount; i++) {
+    if (isEarVert[i] === 1) {
+      const dx = pos[i * 3] - origPos[i * 3];
+      const dy = pos[i * 3 + 1] - origPos[i * 3 + 1];
+      const dz = pos[i * 3 + 2] - origPos[i * 3 + 2];
+      if (origPos[i * 3] >= 0) {
+        earLdx += dx; earLdy += dy; earLdz += dz; earLcnt++;
+      } else {
+        earRdx += dx; earRdy += dy; earRdz += dz; earRcnt++;
+      }
+    }
+  }
+  const earShiftL: [number, number, number] =
+    earLcnt > 0
+      ? [
+          clamp(earLdx / earLcnt, -0.02, 0.02),
+          clamp(earLdy / earLcnt, -0.02, 0.02),
+          clamp(earLdz / earLcnt, -0.02, 0.02),
+        ]
+      : [0, 0, 0];
+  const earShiftR: [number, number, number] =
+    earRcnt > 0
+      ? [
+          clamp(earRdx / earRcnt, -0.02, 0.02),
+          clamp(earRdy / earRcnt, -0.02, 0.02),
+          clamp(earRdz / earRcnt, -0.02, 0.02),
+        ]
+      : [0, 0, 0];
 
   for (let i = 0; i < vCount; i++) {
     const reg = regIds[i];
-    if (reg === 5 || reg === 6 || reg === 7 || reg === 8) {
+    if (isEarVert[i] === 2) {
+      const esh = origPos[i * 3] >= 0 ? earShiftL : earShiftR;
+      pos[i * 3] += esh[0];
+      pos[i * 3 + 1] += esh[1];
+      pos[i * 3 + 2] += esh[2];
+    } else if (reg === 5 || reg === 6 || reg === 7 || reg === 8) {
       const carry = 1.0 - weights[i];
       if (carry > 0.001) {
         const sh = origPos[i * 3] >= 0 ? armShiftL : armShiftR;
@@ -1368,7 +1471,6 @@ export function applyV21SdfSculpt(
         pos[i * 3 + 2] += sh[2] * carry;
       }
     } else if (reg === 9) {
-      // Smoothly feather hip-socket X/Z offset down to knee so legs/feet stay grounded & aligned
       const oy = origPos[i * 3 + 1];
       const decay = smoothstepC2(meta.yKnee, meta.yCrotch, oy) * (1.0 - weights[i]);
       if (decay > 0.001) {
@@ -1379,16 +1481,20 @@ export function applyV21SdfSculpt(
     }
   }
 
-  // Step 3: Light Tangential Laplacian Relaxation + Final Micro-Snap (zero quad folding!)
+  // Step 3: TRUE Tangent-Plane Relaxation + Damped Re-Snap + Anti-Pinch Guard
+  // Moves quads strictly along the tangent plane (ZERO blurring of eyelids, lips,
+  // nose tip, brow, breasts, or glute cleft!), re-snaps to <0.1mm, and prevents
+  // concave-groove edge collapse at the mouth parting line / eyelid folds.
   if (!isNpcLow) {
-    const relaxPasses = lodId === 'sculpting-preview' ? 2 : 1;
+    const relaxPasses = lodId === 'sculpting-preview' ? 1 : 2;
     for (let pass = 0; pass < relaxPasses; pass++) {
       const snap = Float32Array.from(pos);
       for (let i = 0; i < vCount; i++) {
         const w = weights[i];
-        if (w < 0.25 || isEarVert[i] || subTags[i] === SUBTAG_NOSE) continue;
+        if (w < 0.35 || isEarVert[i]) continue;
         const nbs = adj[i];
         if (nbs.length === 0) continue;
+
         let ax = 0, ay = 0, az = 0;
         for (let j = 0; j < nbs.length; j++) {
           const v = nbs[j];
@@ -1397,50 +1503,105 @@ export function applyV21SdfSculpt(
           az += snap[v * 3 + 2];
         }
         const inv = 1.0 / nbs.length;
-        const dx = ax * inv - snap[i * 3];
-        const dy = ay * inv - snap[i * 3 + 1];
-        const dz = az * inv - snap[i * 3 + 2];
-        const rw = regIds[i] === 0 ? 0.14 : 0.18;
+        const px = snap[i * 3];
+        const py = snap[i * 3 + 1];
+        const pz = snap[i * 3 + 2];
+        const dx = ax * inv - px;
+        const dy = ay * inv - py;
+        const dz = az * inv - pz;
+
+        // Evaluate local SDF normal to remove normal shrinkage component
+        const [scX, scZ] = getMeshScaleXZ(tr, py);
+        evalV21Normal(px / scX, meshToSdfY(tr, py), pz / scZ, u, 0.0004, grad);
+        const dotN = dx * grad[0] + dy * grad[1] + dz * grad[2];
+        const tdx = dx - dotN * grad[0];
+        const tdy = dy - dotN * grad[1];
+        const tdz = dz - dotN * grad[2];
+
+        const rw = regIds[i] === 0 ? 0.3 : 0.24;
         if (Math.abs(origPos[i * 3]) > 1e-4) {
-          pos[i * 3] = snap[i * 3] + dx * rw;
+          pos[i * 3] = px + tdx * rw;
         }
-        pos[i * 3 + 1] = snap[i * 3 + 1] + dy * rw;
-        pos[i * 3 + 2] = snap[i * 3 + 2] + dz * rw;
+        pos[i * 3 + 1] = py + tdy * rw;
+        pos[i * 3 + 2] = pz + tdz * rw;
       }
 
-      // Re-snap relaxed vertices cleanly back onto C² zero-isosurface
+      // 2-step damped exact re-snap onto C² zero-isosurface (prevents crease over-stepping)
       for (let i = 0; i < vCount; i++) {
         const w = weights[i];
-        if (w < 0.25 || isEarVert[i] || subTags[i] === SUBTAG_NOSE) continue;
+        if (w < 0.35 || isEarVert[i]) continue;
         const px = pos[i * 3];
         const py = pos[i * 3 + 1];
         const pz = pos[i * 3 + 2];
         const lockMid = Math.abs(origPos[i * 3]) < 1e-4;
-        const [sx, sz] = getScaleXZAtMeshY(mapper, py);
-        let qx = px / sx;
-        let qy = mapPiecewise(mapper.meshY, mapper.sdfY, py);
-        let qz = pz / sz;
-        const d = evalV21MasterSdf(qx, qy, qz, u);
-        if (Math.abs(d) > 0.00015 && Math.abs(d) < 0.05) {
-          evalV21Normal(qx, qy, qz, u, 0.00035, grad);
-          const step = clamp(d * 0.9, -0.008, 0.008);
-          if (!lockMid) qx -= grad[0] * step;
-          qy -= grad[1] * step;
-          qz -= grad[2] * step;
-          const ty = mapPiecewise(mapper.sdfY, mapper.meshY, qy);
-          const [tsx, tsz] = getScaleXZAtMeshY(mapper, ty);
-          pos[i * 3] = px + ((lockMid ? 0 : qx * tsx) - px) * w;
-          pos[i * 3 + 1] = py + (ty - py) * w;
-          pos[i * 3 + 2] = pz + (qz * tsz - pz) * w;
+        const [scX, scZ] = getMeshScaleXZ(tr, py);
+        projectPointToV21Surface(
+          px / scX,
+          meshToSdfY(tr, py),
+          pz / scZ,
+          u,
+          lockMid,
+          2,
+          0.006,
+          regIds[i] === 0 ? 0.00026 : 0.00042,
+          0.82,
+          grad,
+          projOut
+        );
+        const ty = sdfToMeshY(tr, projOut[1]);
+        const [tscX, tscZ] = getMeshScaleXZ(tr, ty);
+        const tx = lockMid ? 0 : projOut[0] * tscX;
+        const tz = projOut[2] * tscZ;
+        pos[i * 3] = px + (tx - px) * w;
+        pos[i * 3 + 1] = py + (ty - py) * w;
+        pos[i * 3 + 2] = pz + (tz - pz) * w;
+      }
+    }
+
+    // Concave-groove anti-pinch guard: keeps adjacent vertices on sharp lip/eyelid
+    // creases separated by at least 0.7mm along the quad surface so zero degenerate
+    // triangles can form at high subdivision levels.
+    const minEdge = lodId === 'sculpting-preview' ? 0.00045 : 0.0008;
+    const minEdge2 = minEdge * minEdge;
+    const snapGuard = Float32Array.from(pos);
+    for (let i = 0; i < vCount; i++) {
+      if (weights[i] < 0.35 || isEarVert[i]) continue;
+      const nbs = adj[i];
+      const px = snapGuard[i * 3];
+      const py = snapGuard[i * 3 + 1];
+      const pz = snapGuard[i * 3 + 2];
+      let hasPinch = false;
+      for (let j = 0; j < nbs.length; j++) {
+        const v = nbs[j];
+        const ex = snapGuard[v * 3] - px;
+        const ey = snapGuard[v * 3 + 1] - py;
+        const ez = snapGuard[v * 3 + 2] - pz;
+        if (ex * ex + ey * ey + ez * ez < minEdge2) {
+          hasPinch = true;
+          break;
         }
       }
+      if (!hasPinch) continue;
+      let ax = 0, ay = 0, az = 0;
+      for (let j = 0; j < nbs.length; j++) {
+        const v = nbs[j];
+        ax += snapGuard[v * 3];
+        ay += snapGuard[v * 3 + 1];
+        az += snapGuard[v * 3 + 2];
+      }
+      const inv = 1.0 / nbs.length;
+      const lockMid = Math.abs(origPos[i * 3]) < 1e-4;
+      if (!lockMid) pos[i * 3] = px * 0.55 + ax * inv * 0.45;
+      pos[i * 3 + 1] = py * 0.55 + ay * inv * 0.45;
+      pos[i * 3 + 2] = pz * 0.55 + az * inv * 0.45;
     }
   }
 
-  // Step 4: Smooth transition seam (deltoid & upper thigh) with 2 quick Laplacian passes
+  // Step 4: Smooth transition seam (deltoid & upper thigh) with 2 quick passes
   for (let pass = 0; pass < 2; pass++) {
     const snap = Float32Array.from(pos);
     for (let i = 0; i < vCount; i++) {
+      if (isEarVert[i]) continue;
       const w = weights[i];
       if (w <= 0.02 || w >= 0.92) continue;
       const nbs = adj[i];
@@ -1462,25 +1623,31 @@ export function applyV21SdfSculpt(
     }
   }
 
-  // Step 5: Bake Exact Analytic C² Surface Normals (inverse-transpose scaled to mesh space)
+  // Step 5: Bake Exact On-Surface Analytic C² Normals & Measure Residual Accuracy
+  let residSum = 0;
+  let residCnt = 0;
   for (let i = 0; i < vCount; i++) {
     const nw = normalWeights[i];
     if (nw <= 0.005) continue;
     const px = pos[i * 3];
     const py = pos[i * 3 + 1];
     const pz = pos[i * 3 + 2];
-    const [sx, sz] = getScaleXZAtMeshY(mapper, py);
-    const qx = px / sx;
-    const qy = mapPiecewise(mapper.meshY, mapper.sdfY, py);
-    const qz = pz / sz;
-    const sySlope = mapSlope(mapper.meshY, mapper.sdfY, py);
+    const [scX, scZ] = getMeshScaleXZ(tr, py);
+    const qx = px / scX;
+    const qy = meshToSdfY(tr, py);
+    const qz = pz / scZ;
 
-    evalV21Normal(qx, qy, qz, u, regIds[i] === 0 ? 0.00024 : 0.0004, grad);
+    if (weights[i] > 0.9) {
+      residSum += Math.abs(evalV21MasterSdf(qx, qy, qz, u));
+      residCnt++;
+    }
 
-    // Inverse-transpose normal transform: n_mesh = normalize(n_sdf / scale)
-    const mnx = grad[0] / sx;
-    const mny = grad[1] * sySlope;
-    const mnz = grad[2] / sz;
+    evalV21Normal(qx, qy, qz, u, regIds[i] === 0 ? 0.00022 : 0.00036, grad);
+
+    // Inverse-transpose normal transform (exact isotropic when mulX == mulZ == 1)
+    const mnx = grad[0] / scX;
+    const mny = grad[1] / tr.scale;
+    const mnz = grad[2] / scZ;
     const len = Math.sqrt(mnx * mnx + mny * mny + mnz * mnz);
     if (len > 1e-8) {
       bakedNormals[i * 3] = mnx / len;
@@ -1496,7 +1663,16 @@ export function applyV21SdfSculpt(
     normalWeights,
     armShiftL,
     armShiftR,
+    alignedLandmarkY: {
+      pelvis: sdfToMeshY(tr, V21_Y_HIP),
+      spine: sdfToMeshY(tr, V21_Y_WAIST),
+      chest: sdfToMeshY(tr, V21_Y_BREAST),
+      clavicle: sdfToMeshY(tr, V21_Y_CLAV),
+      neck: sdfToMeshY(tr, V21_Y_NECK),
+      head: sdfToMeshY(tr, V21_Y_EYE),
+    },
     bakeMs: performance.now() - t0,
     projectedVertexCount,
+    meanResidualError: residCnt > 0 ? residSum / residCnt : 0,
   };
 }

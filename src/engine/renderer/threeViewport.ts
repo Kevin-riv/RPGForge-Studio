@@ -8,6 +8,16 @@ import {
   computeVertexCurvature,
 } from '../procedural/sculptFields';
 import {
+  computeHumanoidSkinWeights,
+  SkinningData,
+} from '../procedural/skinning';
+import {
+  buildCoreHumanoidAnimationClips,
+  buildThreeSkeletonFromLandmarks,
+  CoreRpgAnimationName,
+} from '../procedural/animations';
+import { AssembledWardrobeBundle } from '../procedural/wardrobe/clothingGenerator';
+import {
   AnatomicalSkinColorOptions,
   DEFAULT_SKIN_PBR_PARAMS,
   ProceduralSkinTextureSet,
@@ -35,6 +45,7 @@ export interface ThreeViewportMeshPayload {
   mesh: MeshData;
   quadWirePositions?: Float32Array;
   landmarks?: AnatomicalLandmark[];
+  wardrobe?: AssembledWardrobeBundle;
   label?: string;
 }
 
@@ -247,14 +258,26 @@ function createRulerLabelSprite(text: string): THREE.Sprite {
 }
 
 function disposeObjectTree(root: THREE.Object3D): void {
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>();
+  const disposedSkels = new Set<THREE.Skeleton>();
+
   root.traverse((obj) => {
+    const asSkinned = obj as THREE.SkinnedMesh;
+    if (asSkinned.isSkinnedMesh && asSkinned.skeleton && !disposedSkels.has(asSkinned.skeleton)) {
+      disposedSkels.add(asSkinned.skeleton);
+      asSkinned.skeleton.dispose();
+    }
     const asMesh = obj as THREE.Mesh | THREE.LineSegments | THREE.Sprite;
-    if (asMesh.geometry) {
+    if (asMesh.geometry && !disposedGeos.has(asMesh.geometry)) {
+      disposedGeos.add(asMesh.geometry);
       asMesh.geometry.dispose();
     }
     if (asMesh.material) {
       const mats = Array.isArray(asMesh.material) ? asMesh.material : [asMesh.material];
       for (const m of mats) {
+        if (disposedMats.has(m)) continue;
+        disposedMats.add(m);
         const std = m as THREE.MeshStandardMaterial & { map?: THREE.Texture | null };
         if (std.map) std.map.dispose();
         m.dispose();
@@ -262,6 +285,34 @@ function disposeObjectTree(root: THREE.Object3D): void {
     }
   });
   root.clear();
+}
+
+function attachLiveSkeletonOverlay(
+  group: THREE.Group,
+  landmarks: AnatomicalLandmark[],
+  bones: THREE.Bone[],
+  rootBone: THREE.Bone
+): void {
+  const helper = new THREE.SkeletonHelper(rootBone);
+  const helperMat = helper.material as THREE.LineBasicMaterial;
+  helperMat.color.setHex(0xe0ded9);
+  helperMat.depthTest = false;
+  helper.renderOrder = 19;
+  group.add(helper);
+
+  const sphereGeo = new THREE.SphereGeometry(0.012, 8, 6);
+  const jointMatCenter = new THREE.MeshBasicMaterial({ color: 0xd4b68c, depthTest: false });
+  const jointMatL = new THREE.MeshBasicMaterial({ color: 0x729780, depthTest: false });
+  const jointMatR = new THREE.MeshBasicMaterial({ color: 0xc26e6e, depthTest: false });
+
+  const sideById = new Map(landmarks.map((lm) => [lm.id, lm.side]));
+  for (const bone of bones) {
+    const side = sideById.get(bone.name as AnatomicalLandmark['id']) ?? 'center';
+    const mat = side === 'left' ? jointMatL : side === 'right' ? jointMatR : jointMatCenter;
+    const sp = new THREE.Mesh(sphereGeo, mat);
+    sp.renderOrder = 20;
+    bone.add(sp);
+  }
 }
 
 function buildJointOverlay(landmarks: AnatomicalLandmark[]): THREE.Group {
@@ -331,6 +382,7 @@ export class ThreeProceduralViewport {
   private readonly sliceRingGroup = new THREE.Group();
 
   private readonly curvatureCache = new WeakMap<Float32Array, Float32Array>();
+  private readonly skinWeightCache = new WeakMap<Float32Array, SkinningData>();
   private readonly contactTex: THREE.CanvasTexture;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
@@ -343,6 +395,22 @@ export class ThreeProceduralViewport {
   private currentOptions: ThreeViewportOptions;
   private referenceLoaded = false;
   private lastSliceCircCm: number | null = null;
+
+  private primaryRig: {
+    skinned: THREE.SkinnedMesh;
+    skeleton: THREE.Skeleton;
+    mixer: THREE.AnimationMixer;
+    clips: THREE.AnimationClip[];
+  } | null = null;
+  private secondaryRig: {
+    skinned: THREE.SkinnedMesh;
+    skeleton: THREE.Skeleton;
+    mixer: THREE.AnimationMixer;
+    clips: THREE.AnimationClip[];
+  } | null = null;
+  private animClipName: CoreRpgAnimationName = 'Rest (A-Pose)';
+  private animPlaying = false;
+  private animSpeed = 1.0;
 
   private frameId = 0;
   private renderBusy = false;
@@ -557,19 +625,28 @@ export class ThreeProceduralViewport {
     this.requestRender();
   }
 
-  private buildMeshNode(payload: ThreeViewportMeshPayload): THREE.Group {
+  private buildMeshNode(payload: ThreeViewportMeshPayload): {
+    group: THREE.Group;
+    rig: {
+      skinned: THREE.SkinnedMesh;
+      skeleton: THREE.Skeleton;
+      mixer: THREE.AnimationMixer;
+      clips: THREE.AnimationClip[];
+    } | null;
+  } {
     const group = new THREE.Group();
-    const { mesh, quadWirePositions, landmarks } = payload;
+    const { mesh, quadWirePositions, landmarks, wardrobe } = payload;
+    const renderBodyMesh = wardrobe?.maskedBodyMesh ?? mesh;
 
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(mesh.uvs, 2));
-    geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(renderBodyMesh.positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(renderBodyMesh.normals, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(renderBodyMesh.uvs, 2));
+    geo.setIndex(new THREE.BufferAttribute(renderBodyMesh.indices, 1));
 
     const skinProfile = this.skinTextures.profile ?? SKIN_PROFILES.human;
     const vColors = buildVertexColorBuffer(
-      mesh,
+      renderBodyMesh,
       this.currentOptions.colorMode,
       this.curvatureCache,
       landmarks,
@@ -588,6 +665,7 @@ export class ThreeProceduralViewport {
     const isSkin = this.currentOptions.colorMode === 'skin';
     const isRegion = this.currentOptions.colorMode === 'region';
     const isCurv = this.currentOptions.colorMode === 'curvature';
+    const isClay = this.currentOptions.colorMode === 'clay';
 
     const mat = new THREE.MeshPhysicalMaterial({
       vertexColors: true,
@@ -608,40 +686,147 @@ export class ThreeProceduralViewport {
     });
 
     if (isSkin) {
-      const charH = mesh.bounds?.max[1] ?? 1.72;
+      const charH = renderBodyMesh.bounds?.max[1] ?? 1.72;
       applyTriplanarSkinShader(mat, this.skinTextures, { characterHeight: charH });
     }
 
-    const solid = new THREE.Mesh(geo, mat);
-    solid.castShadow = !this.isSoftwareGl;
-    solid.receiveShadow = !this.isSoftwareGl;
-    solid.name = 'rpgforge-solid-mesh';
-    group.add(solid);
+    let rig: {
+      skinned: THREE.SkinnedMesh;
+      skeleton: THREE.Skeleton;
+      mixer: THREE.AnimationMixer;
+      clips: THREE.AnimationClip[];
+    } | null = null;
 
-    if (this.currentOptions.showWireframe) {
-      let wireGeo: THREE.BufferGeometry;
-      if (quadWirePositions && quadWirePositions.length > 0) {
-        wireGeo = new THREE.BufferGeometry();
-        wireGeo.setAttribute('position', new THREE.BufferAttribute(quadWirePositions, 3));
-      } else {
-        wireGeo = new THREE.WireframeGeometry(geo);
+    if (landmarks && landmarks.length === 24) {
+      let skinData = wardrobe?.bodySkinning ?? this.skinWeightCache.get(renderBodyMesh.positions);
+      if (!skinData) {
+        skinData = computeHumanoidSkinWeights(renderBodyMesh, landmarks);
+        this.skinWeightCache.set(renderBodyMesh.positions, skinData);
       }
-      const wireMat = new THREE.LineBasicMaterial({
-        color: this.currentOptions.colorMode === 'region' ? 0x111316 : 0x201d19,
-        transparent: true,
-        opacity: 0.38,
-        clippingPlanes: activeClip,
-      });
-      const wire = new THREE.LineSegments(wireGeo, wireMat);
-      wire.renderOrder = 5;
-      group.add(wire);
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinData.skinIndices, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinData.skinWeights, 4));
+
+      const built = buildThreeSkeletonFromLandmarks(landmarks);
+      const skinned = new THREE.SkinnedMesh(geo, mat);
+      skinned.castShadow = !this.isSoftwareGl;
+      skinned.receiveShadow = !this.isSoftwareGl;
+      skinned.name = 'rpgforge-solid-mesh';
+      skinned.frustumCulled = false;
+      skinned.add(built.rootBone);
+      skinned.bind(built.skeleton);
+      group.add(skinned);
+
+      // Attach equipped modular hair & conformal clothing SkinnedMeshes bound to the same skeleton
+      for (const piece of wardrobe?.pieces ?? []) {
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(piece.mesh.positions, 3));
+        pGeo.setAttribute('normal', new THREE.BufferAttribute(piece.mesh.normals, 3));
+        pGeo.setAttribute('uv', new THREE.BufferAttribute(piece.mesh.uvs, 2));
+        if (piece.mesh.colors) {
+          pGeo.setAttribute('color', new THREE.BufferAttribute(piece.mesh.colors, 3));
+        }
+        pGeo.setIndex(new THREE.BufferAttribute(piece.mesh.indices, 1));
+        pGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(piece.skinIndices, 4));
+        pGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(piece.skinWeights, 4));
+
+        const pMat = new THREE.MeshPhysicalMaterial({
+          color: isClay ? 0xb8ab9c : 0xffffff,
+          vertexColors: !isClay && Boolean(piece.mesh.colors),
+          roughness: isClay ? 0.65 : piece.roughness,
+          metalness: isClay ? 0.02 : piece.metalness,
+          clearcoat: isClay ? 0.0 : (piece.clearcoat ?? 0),
+          clearcoatRoughness: 0.35,
+          sheen: isClay ? 0.0 : (piece.sheen ?? 0),
+          sheenRoughness: 0.72,
+          sheenColor: new THREE.Color(
+            !isClay && piece.sheenColorHex ? piece.sheenColorHex : '#d4b68c'
+          ),
+          clippingPlanes: activeClip,
+          clipShadows: true,
+          side: THREE.DoubleSide,
+        });
+
+        const pMesh = new THREE.SkinnedMesh(pGeo, pMat);
+        pMesh.name = `rpgforge-wardrobe-${piece.id}`;
+        pMesh.castShadow = !this.isSoftwareGl;
+        pMesh.receiveShadow = !this.isSoftwareGl;
+        pMesh.frustumCulled = false;
+        pMesh.bind(built.skeleton);
+        group.add(pMesh);
+      }
+
+      const clips = buildCoreHumanoidAnimationClips(landmarks);
+      const mixer = new THREE.AnimationMixer(skinned);
+      rig = { skinned, skeleton: built.skeleton, mixer, clips };
+
+      if (this.currentOptions.showWireframe) {
+        const isAnimated =
+          this.animClipName !== 'Rest (A-Pose)' && !this.currentOptions.sliceEnabled;
+        if (!isAnimated && quadWirePositions && quadWirePositions.length > 0 && (!wardrobe || wardrobe.pieces.length === 0)) {
+          const wireGeo = new THREE.BufferGeometry();
+          wireGeo.setAttribute('position', new THREE.BufferAttribute(quadWirePositions, 3));
+          const wireMat = new THREE.LineBasicMaterial({
+            color: this.currentOptions.colorMode === 'region' ? 0x111316 : 0x201d19,
+            transparent: true,
+            opacity: 0.38,
+            clippingPlanes: activeClip,
+          });
+          const wire = new THREE.LineSegments(wireGeo, wireMat);
+          wire.renderOrder = 5;
+          group.add(wire);
+        } else {
+          const wireMat = new THREE.MeshBasicMaterial({
+            color: this.currentOptions.colorMode === 'region' ? 0x111316 : 0x201d19,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.32,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            clippingPlanes: activeClip,
+          });
+          const wireSkinned = new THREE.SkinnedMesh(geo, wireMat);
+          wireSkinned.frustumCulled = false;
+          wireSkinned.bind(built.skeleton);
+          wireSkinned.renderOrder = 5;
+          group.add(wireSkinned);
+        }
+      }
+
+      if (this.currentOptions.showJoints) {
+        attachLiveSkeletonOverlay(group, landmarks, built.bones, built.rootBone);
+      }
+    } else {
+      const solid = new THREE.Mesh(geo, mat);
+      solid.castShadow = !this.isSoftwareGl;
+      solid.receiveShadow = !this.isSoftwareGl;
+      solid.name = 'rpgforge-solid-mesh';
+      group.add(solid);
+
+      if (this.currentOptions.showWireframe) {
+        let wireGeo: THREE.BufferGeometry;
+        if (quadWirePositions && quadWirePositions.length > 0) {
+          wireGeo = new THREE.BufferGeometry();
+          wireGeo.setAttribute('position', new THREE.BufferAttribute(quadWirePositions, 3));
+        } else {
+          wireGeo = new THREE.WireframeGeometry(geo);
+        }
+        const wireMat = new THREE.LineBasicMaterial({
+          color: this.currentOptions.colorMode === 'region' ? 0x111316 : 0x201d19,
+          transparent: true,
+          opacity: 0.38,
+          clippingPlanes: activeClip,
+        });
+        const wire = new THREE.LineSegments(wireGeo, wireMat);
+        wire.renderOrder = 5;
+        group.add(wire);
+      }
+
+      if (this.currentOptions.showJoints && landmarks && landmarks.length > 0) {
+        group.add(buildJointOverlay(landmarks));
+      }
     }
 
-    if (this.currentOptions.showJoints && landmarks && landmarks.length > 0) {
-      group.add(buildJointOverlay(landmarks));
-    }
-
-    return group;
+    return { group, rig };
   }
 
   private rebuildRuler(totalHeight: number): void {
@@ -686,7 +871,35 @@ export class ThreeProceduralViewport {
     });
   }
 
+  private applyAnimationToRig(
+    rig: {
+      skinned: THREE.SkinnedMesh;
+      skeleton: THREE.Skeleton;
+      mixer: THREE.AnimationMixer;
+      clips: THREE.AnimationClip[];
+    } | null
+  ): void {
+    if (!rig) return;
+    rig.mixer.stopAllAction();
+    rig.skeleton.pose();
+    if (this.currentOptions.sliceEnabled || this.animClipName === 'Rest (A-Pose)') {
+      return;
+    }
+    const clip = rig.clips.find((c) => c.name === this.animClipName);
+    if (!clip) return;
+    const action = rig.mixer.clipAction(clip);
+    action.reset();
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.play();
+    rig.mixer.update(0.0001);
+  }
+
   private rebuildMeshesAndSlice(): number | null {
+    this.primaryRig?.mixer.stopAllAction();
+    this.secondaryRig?.mixer.stopAllAction();
+    this.primaryRig = null;
+    this.secondaryRig = null;
+
     disposeObjectTree(this.primaryGroup);
     disposeObjectTree(this.secondaryGroup);
     disposeObjectTree(this.sliceRingGroup);
@@ -700,9 +913,11 @@ export class ThreeProceduralViewport {
       const sliceY = Math.max(0.02, Math.min(maxH - 0.02, this.currentOptions.sliceHeightRatio * maxH));
       this.clipPlane.set(new THREE.Vector3(0, -1, 0), this.currentOptions.sliceEnabled ? sliceY : 10);
 
-      const node = this.buildMeshNode(this.currentPrimary);
-      node.position.x = isSplit ? 0.44 : 0;
-      this.primaryGroup.add(node);
+      const built = this.buildMeshNode(this.currentPrimary);
+      built.group.position.x = isSplit ? 0.44 : 0;
+      this.primaryGroup.add(built.group);
+      this.primaryRig = built.rig;
+      this.applyAnimationToRig(this.primaryRig);
 
       if (this.currentOptions.sliceEnabled) {
         const ring = buildSliceRing(this.currentPrimary.mesh, sliceY);
@@ -724,9 +939,11 @@ export class ThreeProceduralViewport {
     }
 
     if (isSplit && this.currentSecondary) {
-      const secNode = this.buildMeshNode(this.currentSecondary);
-      secNode.position.x = -0.44;
-      this.secondaryGroup.add(secNode);
+      const secBuilt = this.buildMeshNode(this.currentSecondary);
+      secBuilt.group.position.x = -0.44;
+      this.secondaryGroup.add(secBuilt.group);
+      this.secondaryRig = secBuilt.rig;
+      this.applyAnimationToRig(this.secondaryRig);
     }
 
     this.applyVisibility();
@@ -871,6 +1088,33 @@ export class ThreeProceduralViewport {
       this.lastTickTime = performance.now();
       this.requestRender();
     }
+  }
+
+  /** Switches active skeletal animation clip, playback state, and playback speed. */
+  setAnimation(
+    clipName: CoreRpgAnimationName,
+    options?: { playing?: boolean; speed?: number }
+  ): void {
+    const prevRestState = this.animClipName === 'Rest (A-Pose)';
+    const nextRestState = clipName === 'Rest (A-Pose)';
+    this.animClipName = clipName;
+    if (options?.speed !== undefined) {
+      this.animSpeed = Math.max(0.1, Math.min(2.5, options.speed));
+    }
+    this.animPlaying = nextRestState
+      ? false
+      : (options?.playing ?? true);
+
+    // If wireframe is visible, rebuild when toggling between Rest quad wireframe and deforming skinned wireframe
+    if (this.currentOptions.showWireframe && prevRestState !== nextRestState) {
+      this.rebuildMeshesAndSlice();
+    } else {
+      this.applyAnimationToRig(this.primaryRig);
+      this.applyAnimationToRig(this.secondaryRig);
+    }
+
+    this.lastTickTime = performance.now();
+    this.requestRender();
   }
 
   /** Smoothly orbits camera to a directional angle and/or anatomical close-up region. */
@@ -1019,6 +1263,18 @@ export class ThreeProceduralViewport {
         _vC.copy(this.activeCamera.position).sub(this.controls.target);
         _vC.applyAxisAngle(THREE.Object3D.DEFAULT_UP, dt * 0.55);
         this.activeCamera.position.copy(this.controls.target).add(_vC);
+        keepRunning = true;
+      }
+
+      if (
+        this.animPlaying &&
+        this.animClipName !== 'Rest (A-Pose)' &&
+        !this.currentOptions.sliceEnabled &&
+        (this.primaryRig || this.secondaryRig)
+      ) {
+        const animDt = dt * this.animSpeed;
+        this.primaryRig?.mixer.update(animDt);
+        this.secondaryRig?.mixer.update(animDt);
         keepRunning = true;
       }
 

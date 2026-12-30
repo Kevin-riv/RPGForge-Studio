@@ -1,10 +1,20 @@
 import React from 'react';
 import { RPGForgeState } from '../types/rpg';
+import { ProjectCharacterRecord } from '../types/project';
 import { calculateTotalStats } from '../services/statCalculator';
-import { Coins, RefreshCw, Download, Layers } from 'lucide-react';
+import { Coins, RefreshCw, Download, Layers, FolderKanban, Undo2, Redo2 } from 'lucide-react';
 
 interface HeaderProps {
   state: RPGForgeState;
+  projectName?: string;
+  characters?: ProjectCharacterRecord[];
+  activeCharacterId?: string;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onSwitchCharacter?: (id: string) => void;
+  onOpenProjectManager?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onOpenPresets: () => void;
   onOpenGodotExport: () => void;
   onReset: () => void;
@@ -12,6 +22,15 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   state,
+  projectName,
+  characters,
+  activeCharacterId,
+  canUndo = false,
+  canRedo = false,
+  onSwitchCharacter,
+  onOpenProjectManager,
+  onUndo,
+  onRedo,
   onOpenPresets,
   onOpenGodotExport,
   onReset,
@@ -42,18 +61,40 @@ export const Header: React.FC<HeaderProps> = ({
               <h1 className="text-sm sm:text-base font-bold tracking-tight text-[#E0DED9] font-serif">
                 RPG<span className="text-[#B29670]">Forge</span>
               </h1>
-              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#1d2126] text-[#B29670] border border-[#323840] hidden xs:inline-block">
-                v0.1
+              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#1d2126] text-[#B29670] border border-[#323840] hidden sm:inline-block">
+                v0.65
               </span>
             </div>
+            {projectName && (
+              <div className="text-[10px] font-mono text-[#969BA1] truncate max-w-[140px] hidden xl:block">
+                {projectName}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Character Quick Info Banner (Responsive) */}
+        {/* Character Switcher & Quick Stats Banner */}
         <div className="hidden lg:flex items-center gap-3 bg-[#141619]/90 px-3 py-1.5 rounded-lg border border-[#323840] text-xs shadow-inner">
           <div className="flex items-center gap-2">
-            <span className="font-medium text-[#E0DED9]">{state.characterName}</span>
-            <span className="text-[#969BA1] font-mono text-[10px]">({state.characterClass.name})</span>
+            {characters && characters.length > 0 && onSwitchCharacter ? (
+              <select
+                aria-label="Active character"
+                value={activeCharacterId ?? characters[0].id}
+                onChange={(e) => onSwitchCharacter(e.target.value)}
+                className="bg-[#101215] border border-[#323840] rounded px-2 py-0.5 text-xs font-medium text-[#E0DED9] focus:outline-none focus:border-[#B29670] cursor-pointer"
+              >
+                {characters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.rpgState.characterClass.name})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <>
+                <span className="font-medium text-[#E0DED9]">{state.characterName}</span>
+                <span className="text-[#969BA1] font-mono text-[10px]">({state.characterClass.name})</span>
+              </>
+            )}
             <span className="bg-[#1d2126] text-[#B29670] font-mono px-1.5 py-0.5 rounded text-[10px] font-bold border border-[#323840]">
               Lv.{state.progression.level}
             </span>
@@ -72,10 +113,45 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {onUndo && onRedo && (
+            <div className="hidden sm:flex items-center gap-0.5 mr-0.5">
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={onUndo}
+                title="Undo (Ctrl+Z)"
+                className="p-1.5 text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126] rounded-md border border-transparent disabled:opacity-30 cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={onRedo}
+                title="Redo (Ctrl+Y)"
+                className="p-1.5 text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126] rounded-md border border-transparent disabled:opacity-30 cursor-pointer"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {onOpenProjectManager && (
+            <button
+              type="button"
+              onClick={onOpenProjectManager}
+              className="flex items-center gap-1 text-xs font-medium bg-[#1d2126] hover:bg-[#26292d] text-[#E0DED9] px-2.5 py-1.5 rounded-md border border-[#323840] transition shadow-sm cursor-pointer"
+              title="Project Store & Character Roster"
+            >
+              <FolderKanban className="w-3.5 h-3.5 text-[#729780]" />
+              <span className="hidden md:inline">Project</span>
+            </button>
+          )}
+
           <button
             onClick={onOpenPresets}
-            className="flex items-center gap-1 text-xs font-medium bg-[#1d2126] hover:bg-[#26292d] text-[#E0DED9] px-2.5 py-1.5 rounded-md border border-[#323840] transition shadow-sm"
+            className="flex items-center gap-1 text-xs font-medium bg-[#1d2126] hover:bg-[#26292d] text-[#E0DED9] px-2.5 py-1.5 rounded-md border border-[#323840] transition shadow-sm cursor-pointer"
             title="Presets"
           >
             <Layers className="w-3.5 h-3.5 text-[#B29670]" />
@@ -84,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={onOpenGodotExport}
-            className="flex items-center gap-1 text-xs font-semibold bg-[#26292d] hover:bg-[#323840] text-[#E0DED9] px-2.5 sm:px-3 py-1.5 rounded-md border border-[#B29670]/50 transition shadow-sm"
+            className="flex items-center gap-1 text-xs font-semibold bg-[#26292d] hover:bg-[#323840] text-[#E0DED9] px-2.5 sm:px-3 py-1.5 rounded-md border border-[#B29670]/50 transition shadow-sm cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-[#B29670]" />
             <span>Godot</span>
@@ -92,8 +168,8 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={onReset}
-            className="p-1.5 text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126] rounded-md border border-transparent transition"
-            title="Reset"
+            className="p-1.5 text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126] rounded-md border border-transparent transition cursor-pointer"
+            title="Reset Project"
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>

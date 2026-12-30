@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RPGForgeState } from '../../types/rpg';
+import { RPGForgeProject } from '../../types/project';
 import {
   generateCharacterGDScript,
   generateGodotResourceTres,
@@ -16,15 +17,17 @@ import {
 
 interface GodotExporterViewProps {
   state: RPGForgeState;
-  onImportState: (imported: RPGForgeState) => void;
+  project?: RPGForgeProject;
+  onImportState: (imported: RPGForgeState | RPGForgeProject) => void;
 }
 
 export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
   state,
+  project,
   onImportState,
 }) => {
   const [activeFile, setActiveFile] = useState<
-    'CharacterStats.gd' | 'CharacterData.tres' | 'SkillTreeManager.gd' | 'InventoryManager.gd' | 'RPGForgeState.json'
+    'CharacterStats.gd' | 'CharacterData.tres' | 'SkillTreeManager.gd' | 'InventoryManager.gd' | 'RPGForgeState.json' | 'RPGForgeProject.json'
   >('CharacterStats.gd');
   const [copied, setCopied] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
@@ -37,6 +40,7 @@ export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
     'SkillTreeManager.gd': generateSkillTreeGDScript(state.skillNodes),
     'InventoryManager.gd': generateInventoryGDScript(state.inventory),
     'RPGForgeState.json': JSON.stringify(state, null, 2),
+    ...(project ? { 'RPGForgeProject.json': JSON.stringify(project, null, 2) } : {}),
   };
 
   const currentCode = filesContent[activeFile] || '';
@@ -60,15 +64,17 @@ export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
   const handleImportSubmit = () => {
     try {
       const parsed = JSON.parse(importJsonText);
-      if (!parsed.characterName || !parsed.attributes || !parsed.progression) {
-        throw new Error('Invalid RPGForge configuration structure.');
+      const isProject = Array.isArray(parsed?.characters) && parsed.characters.length > 0;
+      const isLegacy = parsed?.characterName && parsed?.attributes && parsed?.progression;
+      if (!isProject && !isLegacy) {
+        throw new Error('Invalid RPGForge project or character JSON structure.');
       }
       onImportState(parsed);
       setShowImportModal(false);
       setImportJsonText('');
       setImportError(null);
-    } catch (err: any) {
-      setImportError(err.message || 'Failed to parse JSON.');
+    } catch (err: unknown) {
+      setImportError(err instanceof Error ? err.message : 'Failed to parse JSON.');
     }
   };
 

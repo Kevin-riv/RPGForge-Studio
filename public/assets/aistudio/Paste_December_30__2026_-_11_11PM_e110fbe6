@@ -1,0 +1,836 @@
+Hi Kevin! I've reviewed the public [RPGForge-Studio GitHub repository](https://github.com/Kevin-riv/RPGForge-Studio?utm_source=chatgpt.com), its documented architecture, implemented features and existing roadmap.
+
+I think RPGForge has the potential to become considerably more than a character generator. Its strongest differentiation would be becoming an **open-source RPG development toolkit that connects asset creation, gameplay design, playtesting and game engine integration.**
+
+However, I would change the current development roadmap. It moves toward new features too quickly without establishing a sufficiently reliable foundation connecting the existing systems.
+
+# **RPGForge — Master Development Roadmap 2027**
+
+## **1. Current repository assessment**
+
+The public repository currently documents five core modules, uses an MIT license, and is built around React 19, local storage and client-side procedural generation. It has no published GitHub releases in the repository snapshot I reviewed.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub
+
+
+
+| System                       | Documented version or status | Priority |
+| ---------------------------- | ---------------------------- | -------- |
+| Character Foundry            | v0.47                        | Critical |
+| 8-direction sprite generator | Implemented                  | Critical |
+| 3D character generator       | Implemented                  | Critical |
+| 22 character animations      | Implemented, requires QA     | Critical |
+| Attributes editor            | Implemented                  | High     |
+| Skill tree editor            | Implemented                  | High     |
+| Inventory system             | Implemented                  | High     |
+| Item Forge                   | Implemented                  | High     |
+| Combat Arena                 | Implemented                  | High     |
+| RPG Sandbox                  | v3                           | High     |
+| Godot exporter               | Initial implementation       | Critical |
+| Dialogue editor              | Planned                      | Medium   |
+| Quest editor                 | Planned                      | Medium   |
+| Project management           | Requires verification        | Critical |
+| Automated testing and CI     | Requires verification        | Critical |
+
+The existing roadmap contains only three milestones, covering the foundation, asset pipeline and dialogue/quest extensions.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://raw.githubusercontent.com\&sz=32)
+
+GitHub
+
+
+
+**Important:** This is a repository-level assessment, not an executed code audit. I have not compiled the latest source code or independently verified every feature. Your recent experimental procedural anatomy work should also be reconciled with the public repository before assigning completion percentages.
+
+## **2. Recommended product architecture**
+
+# **RPGForge**
+
+Design · Create · Test · Forge
+
+Foundry
+
+Assets
+
+Studio
+
+Systems
+
+Sandbox
+
+Playtest
+
+Bridge
+
+Export
+
+**RPGForge Core**
+
+Shared schemas · Rules · Simulation · Serialization
+
+**Unified project database**
+
+Characters · Items · Skills · NPCs · Quests · Assets
+
+| Module  | Responsibility                                |
+| ------- | --------------------------------------------- |
+| Foundry | Everything visual                             |
+| Studio  | Everything related to RPG rules and systems   |
+| Sandbox | Testing the systems in a playable environment |
+| Bridge  | Exporting projects to external game engines   |
+| Core    | Shared logic and data integrity               |
+
+The fundamental principle is that every module must communicate through shared data, rather than becoming an independent application inside the same interface.
+
+# **3. Complete implementation roadmap**
+
+These are proposed new milestone numbers. They would supersede the current short roadmap.
+
+### **Development timeline**
+
+Proposed 24-week schedule · January–June 2027
+
+Foundation
+
+Character anatomy
+
+Animation & rigging
+
+Equipment & sprites
+
+RPG Core & Studio
+
+Godot integration
+
+Sandbox
+
+NPCs & dialogue
+
+World & economy
+
+Release & polish
+
+JanFebMarAprMayJun
+
+This is an ambitious schedule for AI-assisted development, not a guaranteed delivery date.
+
+## **Phase I — Establish a professional foundation**
+
+### **Milestone 01 — Repository stabilization**
+
+**Target: v0.50 | 3–5 days**
+
+Before expanding the product, establish a reproducible baseline.
+
+- Audit all existing source files and remove duplicated logic.
+- Separate UI components from computational engines.
+- Enable strict TypeScript validation.
+- Establish deterministic seeded generation.
+- Add dependency lockfiles and reproducible builds.
+- Implement unit, integration and browser tests.
+- Configure GitHub Actions for builds and tests.
+- Create automated GitHub Pages deployment.
+- Establish versioning and release procedures.
+- Verify third-party asset licenses.
+- Update README, architecture documentation and known issues.
+
+Recommended repository structure:
+
+&#x20;**RPGForge-Studio/**
+
+src/
+
+core/
+
+foundry/
+
+studio/
+
+sandbox/
+
+bridge/
+
+shared/
+
+schemas/
+
+workers/
+
+tests/
+
+fixtures/
+
+examples/
+
+docs/
+
+godot-addon/
+
+.github/workflows/
+
+**Completion criteria:** A new developer can clone the repository, install dependencies, run tests and launch RPGForge without manual fixes.
+
+### **Milestone 02 — Unified project system**
+
+**Target: v0.55 | 3–5 days**
+
+This is one of the most important additions.
+
+| Feature            | Implementation                              |
+| ------------------ | ------------------------------------------- |
+| Project manager    | Create, open, duplicate and delete projects |
+| Project settings   | Game name, engine, dimensions, rules        |
+| Save/load          | IndexedDB and portable project files        |
+| Auto-save          | Local recovery and revision history         |
+| Asset library      | Shared characters, equipment and textures   |
+| Undo/redo          | Editor-level command history                |
+| Unique identifiers | Stable references across modules            |
+| Validation         | Detect missing or broken references         |
+| Schema migration   | Support older project versions              |
+| Backup             | Complete project ZIP export                 |
+
+A character created in Foundry should be immediately available inside Studio and Sandbox without manually exporting and importing it.
+
+## **Phase II — RPGForge Foundry**
+
+This should be your first major public-facing product.
+
+### **Milestone 03 — Procedural anatomy engine**
+
+**Target: v0.60 | 1–2 weeks**
+
+Continue the experimental anatomical work, but integrate it into Character Foundry through a controlled migration rather than replacing the stable engine immediately.
+
+[Stylized Characters Pack](https://images.openai.com/static-rsc-4/ykp7vM-TybBnbeRM4Nta12df06SU2BGoJ1ZYQ5r-VmihAFwzMrp8aQ4TAGc9N7ABPPw8gwueBmq_CalfLRO9-9KZg2h3RC6LvRAOCNB3B0xxbSAw5AMiEE-7U9YYgayfBI-0LQus4tNk4uGKHUnwMZou8vi7R_HXMgLkdixkjAo?purpose=inline)
+
+**Anatomical foundations**
+
+Consistent proportions and continuous geometry.
+
+[Head Topology question? — polycount](https://images.openai.com/static-rsc-4/_R9FzvmM3k5nnASayTOcThIDBMc_n-TKckpv-P9zLBRE_a5PRMQ2fdifSaDVEDPK56QfcsG7W8oi06FxXQihSD_mYjE1x3tQElm2zNOkCFK1ZZUx3onRRdaYjU2cSRckUcDLxtzeNUAi8hNArFBnyRXjI5Bmga1rB8ix1Cm-vPQ?purpose=inline)
+
+**Parametric faces**
+
+Reusable facial geometry and customization.
+
+| Anatomical system | Required implementation                     |
+| ----------------- | ------------------------------------------- |
+| Skeleton          | Shared anatomical landmarks                 |
+| Torso             | Chest, abdomen, back and pelvis             |
+| Arms              | Shoulders, elbows, wrists and hands         |
+| Legs              | Hips, knees, ankles and feet                |
+| Neck              | Continuous shoulder-to-head connection      |
+| Head              | Parametric skull and jaw                    |
+| Face              | Eyes, eyebrows, nose, lips and ears         |
+| Hair              | Modular hairstyles and hairline geometry    |
+| Body presets      | Masculine, feminine, androgynous            |
+| Body morphs       | Height, weight, musculature and proportions |
+| Skin              | Colors and material presets                 |
+| LOD               | Multiple geometry detail levels             |
+
+Technical requirements include continuous mesh connections, consistent normals, deterministic geometry, predictable joint locations and automated self-intersection checks.
+
+Keep both generation modes:
+
+- **Voxel Engine:** Lightweight, stylized and backward compatible.
+- **Procedural Mesh Engine:** More advanced anatomy and smooth geometry.
+
+Both must use the same character configuration format.
+
+### **Milestone 04 — Professional animation engine**
+
+**Target: v0.65 | 1–2 weeks**
+
+Your existing 22-animation library is a strong starting point, but animation quality must take priority over quantity.
+
+[AI motion capture and 3D scene design with RADiCAL](https://images.openai.com/static-rsc-4/Ul6Y0ZusjFzzXP7puYbb_9qfIB--rH7Wdb1uW7DOctveA_5D-1OAVMAyNJ1zIqbBdebLBeDP-unQ5QPvag8Dtw_WyOMcVh34fWKUhHqpZ7uTWPWg3q5ZSOiuQi7qY1H4MVKT0-Pkj-gfRUAfzVBk71HaMAn3NLqHc2T88M5gKEY?purpose=inline)
+
+**Unified humanoid rig**
+
+[Weapon Hand Location not accurate when changing poses - Character & Animation - Epic Developer Community Forums](https://images.openai.com/static-rsc-4/fBUhC7rMBm-ng2dmorH39ViKqQ14iM8jLysV8nSWa-nnZT4umhG3ucs1SNPumzivpgUT2YfQKCh6hfmQSChNWCEcC0VGVtWo7aNVgVtgABS48UxNio9hsAKC7Dc0vIMBg7KMj07wx1NQx9EIuJSzT5eQIZlImi_N-1oH3AaE1sE?purpose=inline)
+
+**Weapon grip and IK**
+
+| System             | Required work                            |
+| ------------------ | ---------------------------------------- |
+| Skeleton           | Standardized bone names and hierarchy    |
+| Skinning           | Reliable vertex weights                  |
+| Inverse kinematics | Hands and feet                           |
+| Weapon sockets     | Primary and secondary grip points        |
+| Two-handed weapons | Secondary hand follows weapon grip       |
+| Foot locking       | Prevent unwanted foot sliding            |
+| Animation blending | Smooth transitions                       |
+| Root motion        | Optional root displacement               |
+| Animation editor   | Timeline, playback and frame inspection  |
+| Retargeting        | Reuse clips across character proportions |
+| Animation events   | Footsteps, hits, interaction timing      |
+
+The initial library should cover:
+
+| Category    | Animations                                                    |
+| ----------- | ------------------------------------------------------------- |
+| Locomotion  | Idle, walk, run, dash, turn, jump                             |
+| Combat      | One-handed, two-handed, bow, thrust, cast, block, hurt, death |
+| Interaction | Talk, interact, carry, consume                                |
+| Lifestyle   | Work, sit, stand, sleep                                       |
+
+Every animation must be tested against different body proportions, clothing, equipment and viewing directions.
+
+In particular, fix the two-handed weapon grip, apron clipping and mismatched animation endpoints you previously identified.
+
+### **Milestone 05 — Equipment and clothing engine**
+
+**Target: v0.70 | 1 week**
+
+Create a genuinely modular equipment system rather than treating clothing as independent decorative geometry.
+
+[Lowpoly Medieval Modular Peasants & Citizens v1.1](https://images.openai.com/static-rsc-4/B1JLapGVqoOGclObH9tiFyIPcSYpWhwZOb_LvC56k-LNsSLVEcHcvwR8NDqZQ5QCa5YWM4nILc346KTmaMqZtQS_A301Haw4EB35h7BqvcU1wRbRRvkVUFN8phdOKCHcVK1s7Wi4suT7g37gxLZuij9Vp2vvddqgF0f1gF49tnw?purpose=inline)
+
+Civilian
+
+[Blacksmith in Characters - UE Marketplace](https://images.openai.com/static-rsc-4/66e8kG8A6McEW-RKwlRpp3znCVkyCl22TuD4_9RJ5NFkt54EzqGZHf8YcfFzw4AO_UfBhGWdu_sCUX7-hUE3Zf1C7pSxQCMvcJAvJbitZcVYcc7h_8bHqTGe5qLXtvKnC_4crNEvNups4uEGRGHPrp6IdZs4_ZzOICiL5TBg-mQ?purpose=inline)
+
+Professions
+
+[Lowpoly Modular Armors - Medieval Fantasy Series | Fab](https://images.openai.com/static-rsc-4/0rX8i4TVaLxLOdeNDDFy3t2VCOtZbj-0bMK1c_rDfvIah-eIHfDe5f9vmxklotpClStIQmw0VtbhJNWEz0cNJpti3BqlygSD4TZBgKRhJCvZtrxlrRoZx3M6C8j8apCfnCmAL0y2Wmiynposqq0UL8mlPWhGbsX4Fo0MBr8O0g8?purpose=inline)
+
+Combat
+
+| Equipment category    | Initial variants |
+| --------------------- | ---------------- |
+| Shirts and tunics     | 5                |
+| Trousers              | 5                |
+| Skirts and dresses    | 5                |
+| Light armor           | 5                |
+| Medium armor          | 3                |
+| Heavy armor           | 3                |
+| Boots                 | 5                |
+| Gloves                | 5                |
+| Hats and helmets      | 5                |
+| Capes                 | 5                |
+| Aprons                | 5                |
+| Belts and accessories | 5                |
+| Hairstyles            | 10               |
+| Weapons               | 15               |
+| **Total**             | **81**           |
+
+Implement equipment slots, attachment sockets, body-conforming garments, hidden body regions, material recoloring, equipment layering rules and collision checks.
+
+Initial NPC presets should include farmers, merchants, blacksmiths, innkeepers, nobles, guards, adventurers, mages, hunters and villagers.
+
+### **Milestone 06 — Advanced 2D sprite pipeline**
+
+**Target: v0.75 | 1 week**
+
+Eight-direction rendering from a shared character and animation configuration
+
+| Feature            | Target                           |
+| ------------------ | -------------------------------- |
+| Directions         | 8 initially, 16 later            |
+| Resolution         | 32, 64, 128, 256, 512 px         |
+| Background         | Transparent                      |
+| Animation frames   | Configurable                     |
+| Pixel snapping     | Optional                         |
+| Camera             | Orthographic                     |
+| Sprite sheets      | Packed or individual             |
+| Palette            | Custom and indexed               |
+| Layers             | Body, hair, clothing, weapons    |
+| Metadata           | Frame timing, pivots, directions |
+| Export             | PNG, ZIP, JSON                   |
+| Engine integration | Godot SpriteFrames               |
+
+The critical decision is to ensure 2D sprites and 3D characters share the same underlying data and animation definitions wherever technically practical.
+
+## **Phase III — RPGForge Core and Studio**
+
+### **Milestone 07 — Universal RPG rules engine**
+
+**Target: v0.80 | 1–2 weeks**
+
+RPGForge should not impose a single RPG ruleset.
+
+| System         | Required functionality                     |
+| -------------- | ------------------------------------------ |
+| Attributes     | Custom attributes and derived statistics   |
+| Progression    | XP curves, levels and scaling              |
+| Resources      | Health, mana, stamina and custom resources |
+| Modifiers      | Flat, percentage and multiplicative        |
+| Resistances    | Physical, magical and elemental            |
+| Damage         | Configurable calculation pipeline          |
+| Status effects | Buffs, debuffs and stacking                |
+| Requirements   | Attribute, level and item conditions       |
+| Randomness     | Seeded rolls and probability               |
+| Events         | Shared gameplay event system               |
+
+Provide starter templates for action RPGs, turn-based RPGs, tabletop-inspired RPGs, tactical RPGs, survival RPGs and farming RPGs.
+
+All calculations should run independently of React and be testable as pure TypeScript functions.
+
+### **Milestone 08 — Skill tree and ability editor**
+
+**Target: v0.82 | 1 week**
+
+Illustrative skill graph with branches, prerequisites and converging progression.
+
+Expand the existing editor with node groups, prerequisites, mutually exclusive branches, skill ranks, active and passive abilities, cooldowns, costs, unlock conditions, effect chains, progression simulation and circular dependency detection.
+
+The editor should support trees containing hundreds of nodes without significant performance degradation.
+
+### **Milestone 09 — Inventory, crafting and item systems**
+
+**Target: v0.85 | 1 week**
+
+| Module        | Required features                           |
+| ------------- | ------------------------------------------- |
+| Item database | Unique IDs, descriptions and icons          |
+| Inventory     | Stacking, weight and capacity               |
+| Equipment     | Custom slots and restrictions               |
+| Item Forge    | Rarity, modifiers and procedural generation |
+| Crafting      | Recipes, ingredients and workstations       |
+| Loot tables   | Weighted drops and conditions               |
+| Durability    | Damage, degradation and repair              |
+| Consumables   | Configurable effects                        |
+| Economy       | Currency, value and merchant pricing        |
+| Storage       | Containers and shared inventories           |
+
+Items should link directly to their Foundry-generated visual assets.
+
+### **Milestone 10 — Combat system designer**
+
+**Target: v0.87 | 1 week**
+
+Expand Combat Arena into a reusable testing and balancing tool.
+
+Support turn-based combat, real-time combat simulation, action points, initiative, hit probabilities, critical damage, armor mitigation, elemental interactions, enemy behavior and ability execution.
+
+Add automated battle simulations with statistical results.
+
+### **Example combat balancing dashboard**
+
+Illustrative data — not current RPGForge test results
+
+Win rate
+
+# **54%**
+
+Avg. turns
+
+# **8.4**
+
+Simulations
+
+# **1,000**
+
+0%25%50%75%100%WarriorMageRoguePaladinHunter
+
+This could become a particularly valuable feature for game designers balancing classes, enemies and progression.
+
+## **Phase IV — Godot integration**
+
+### **Milestone 11 — RPGForge Bridge**
+
+**Target: v0.90 | 2 weeks**
+
+I would prioritize this before expanding the Sandbox into a larger game engine.
+
+**RPGForge project**
+
+Characters, sprites, items, abilities and rules
+
+**RPGForge Bridge**
+
+Validation, conversion and asset packaging
+
+**GLB / PNG**
+
+Visual assets
+
+**.tres / .tscn**
+
+Resources
+
+**.gd / JSON**
+
+Gameplay
+
+### **Godot 4**
+
+Playable project with imported RPG systems
+
+The Godot addon should provide:
+
+| Component            | Purpose                          |
+| -------------------- | -------------------------------- |
+| Import plugin        | Import RPGForge projects         |
+| Character loader     | Instantiate generated characters |
+| Animation controller | AnimationTree integration        |
+| Attributes component | Runtime character statistics     |
+| Inventory component  | Item and equipment management    |
+| Ability component    | Skills and effects               |
+| Combat component     | Damage and combat events         |
+| Resource importer    | Generate native Godot resources  |
+| Save component       | Persist gameplay state           |
+| Debug inspector      | Verify imported data             |
+| Example scenes       | Working 2D and 3D demonstrations |
+
+Prioritize GDScript first. Add C# compatibility after the GDScript implementation is stable.
+
+The ultimate goal is that developers can create an RPGForge project, export it, import it into Godot and immediately test their character and gameplay systems.
+
+## **Phase V — RPGForge Sandbox**
+
+### **Milestone 12 — Integrated playtesting environment**
+
+**Target: v0.92 | 1–2 weeks**
+
+The Sandbox should become a professional test environment, not a competing full-scale game engine.
+
+[Floating Islands of Nucifera - Images & Screenshots | GameGrin](https://images.openai.com/static-rsc-4/hLqvnpU3Qil19HK-rFLOK7toGsVTFW9tdEYDddcxOfio-1wpi5KL1FtQg_1Xh-CQdUC3FQ4vrku-xLsNwj2_DbAX7jtLfsqSLps1v8uWbOOVBtSEgVWpK0QUBnvpYcNVsKPj5hyPA2fOQ0Ok_kcZv3HKEnIPTJXuTd1oQM1p-k8?purpose=inline)
+
+**3D testing environment**
+
+[How to make a TOP DOWN RPG game with GODOT](https://images.openai.com/static-rsc-4/T9YZ6QA_GwwUvsjgBnAS_UmCoR3DWh4nw6E1x2BxTO_Qy4CU9CbIB9MBeykR4Ga_EUo_c781lv464upL3Q2xDyTMQIbniQQ4_pUy87uyJOdbkukON15-aZiw5yWSnX9inFgTqizDgmrtgTMoRQTRCHg7KXzN93v8leYOqg2ePNk?purpose=inline)
+
+**2D testing environment**
+
+| Testing mode          | Function                       |
+| --------------------- | ------------------------------ |
+| Character laboratory  | Anatomy and animation testing  |
+| Combat arena          | Enemy encounters               |
+| Equipment laboratory  | Clothing and weapon validation |
+| Village               | NPC interaction                |
+| Dungeon               | Loot and progression           |
+| Crafting laboratory   | Recipe and economy testing     |
+| Progression simulator | XP and skill advancement       |
+
+The Sandbox should support first-person, third-person, isometric and top-down cameras, depending on the project mode.
+
+Every test environment must use the actual shared RPG Core, not a separate imitation of the gameplay systems.
+
+## **Phase VI — Narrative and world systems**
+
+### **Milestone 13 — NPC generator and behavior**
+
+**Target: v0.94 | 1 week**
+
+Implement NPC identities, occupations, factions, relationships, schedules, personalities, appearance presets, inventories and configurable behavior.
+
+An NPC should reference a Foundry character, Studio statistics, an inventory, a dialogue graph and optional quests.
+
+### **Milestone 14 — Dialogue and quest editor**
+
+**Target: v0.95 | 1–2 weeks**
+
+Example branching quest and dialogue graph.
+
+| Dialogue editor         | Quest editor        |
+| ----------------------- | ------------------- |
+| Branching conversations | Multiple objectives |
+| Conditional responses   | Quest dependencies  |
+| NPC portraits           | Rewards             |
+| Relationship changes    | Optional objectives |
+| Skill checks            | Failure conditions  |
+| Localization            | Repeatable quests   |
+| Variables               | Quest chains        |
+| Event triggers          | Journal entries     |
+| Dialogue preview        | Quest simulation    |
+
+Both editors should support export to Godot and testing directly inside Sandbox.
+
+### **Milestone 15 — World and economy systems**
+
+**Target: v0.97 | 1–2 weeks**
+
+Implement world-related gameplay data without attempting to replace Godot's level editor.
+
+| System        | Scope                                       |
+| ------------- | ------------------------------------------- |
+| Factions      | Reputation and alliances                    |
+| Locations     | Regions, settlements and points of interest |
+| Time          | Day/night and calendar                      |
+| NPC schedules | Time-based activities                       |
+| Merchants     | Stock, prices and restocking                |
+| Economy       | Supply, demand and currency                 |
+| Encounters    | Enemy spawn tables                          |
+| Farming       | Crop growth and harvesting                  |
+| Resources     | Gathering and respawning                    |
+| World state   | Persistent flags and events                 |
+
+A basic map editor can come later. It should not delay the first stable release.
+
+## **Phase VII — Public release**
+
+### **Milestone 16 — RPGForge v1.0**
+
+**Target: June 2027**
+
+Release a coherent, documented and tested toolkit.
+
+| Release requirement  | Acceptance criteria                      |
+| -------------------- | ---------------------------------------- |
+| Installation         | Works from a clean clone                 |
+| Web application      | Publicly accessible                      |
+| Offline operation    | Verified after initial installation      |
+| Project portability  | Complete export and import               |
+| Character generation | Deterministic and reproducible           |
+| Sprite exports       | Valid sheets and metadata                |
+| GLB exports          | Valid meshes, skeletons and animations   |
+| Gameplay systems     | Automated regression tests               |
+| Godot integration    | Working example project                  |
+| Documentation        | Installation and user tutorials          |
+| Accessibility        | Keyboard controls and readable interface |
+| Performance          | Benchmarked on representative hardware   |
+| Licensing            | Code and assets clearly documented       |
+
+# **4. What I would prioritize**
+
+Not every feature has equal strategic value.
+
+### **Development priority**
+
+My recommended allocation of development effort, not measured completion.
+
+Character generation
+
+25%
+
+Godot integration
+
+20%
+
+Animation & rigging
+
+20%
+
+Core & project architecture
+
+15%
+
+Gameplay editors
+
+10%
+
+Sandbox
+
+5%
+
+Narrative & world systems
+
+5%
+
+Your greatest opportunity is the connection between procedural character generation and functional RPG systems.
+
+There are many character generators, skill tree editors and inventory systems. A toolkit that connects them and exports usable results to Godot is a more distinctive proposition.
+
+# **5. GitHub professionalization**
+
+I would establish the following repository infrastructure immediately.
+
+| File                  | Purpose                     | Priority |
+| --------------------- | --------------------------- | -------- |
+| README.md             | Product presentation        | P0       |
+| ROADMAP.md            | Detailed milestones         | P0       |
+| ARCHITECTURE.md       | Technical architecture      | P0       |
+| CHANGELOG.md          | Version history             | P0       |
+| PROJECT_RULES.md      | Development standards       | P0       |
+| KNOWN_ISSUES.md       | Transparent limitations     | P0       |
+| CONTRIBUTING.md       | Contributor instructions    | P1       |
+| CODE_OF_CONDUCT.md    | Community standards         | P1       |
+| SECURITY.md           | Vulnerability reporting     | P1       |
+| ASSET_LICENSES.md     | Asset attribution           | P0       |
+| TESTING.md            | Testing procedures          | P0       |
+| EXPORT_SPEC.md        | Export format specification | P0       |
+| Issue templates       | Structured bug reporting    | P1       |
+| Pull request template | Contribution quality        | P1       |
+| GitHub Actions        | Continuous integration      | P0       |
+
+Keep RPGForge-Studio as the main repository for now. I would avoid splitting every module into separate repositories until there is a stable shared API and an actual need for independent distribution.
+
+# **6. Recommended version releases**
+
+**v0.47**
+
+Existing
+
+Current documented baseline
+
+**v0.50**
+
+Next
+
+Repository stabilization
+
+**v0.60**
+
+Alpha
+
+Advanced Character Foundry
+
+**v0.75**
+
+Public alpha
+
+Complete 2D and 3D asset pipeline
+
+**v0.85**
+
+Beta
+
+Unified RPG systems
+
+**v0.90**
+
+Public beta
+
+Godot integration
+
+**v0.95**
+
+Beta
+
+Sandbox and narrative tools
+
+**v0.99**
+
+Release candidate
+
+Full regression and documentation
+
+**v1.00**
+
+Stable
+
+RPGForge Studio stable
+
+# **7. Immediate seven-day implementation plan**
+
+Considering your goal of developing RPGForge rapidly with Gemini AI Studio, this is where I would concentrate the next seven days.
+
+### **Implementation checklist**
+
+0/22 completed
+
+**Day 1 — Repository audit**
+
+Audit source architecture
+
+Run build and type checks
+
+Establish automated tests
+
+Reconcile public and experimental versions
+
+**Day 2 — Shared foundation**
+
+Define CharacterDefinition schema
+
+Implement project serialization
+
+Separate computational engines from UI
+
+**Day 3 — Anatomy**
+
+Integrate procedural torso and limbs
+
+Improve head and facial geometry
+
+Validate masculine and feminine presets
+
+**Day 4 — Rigging**
+
+Standardize skeleton
+
+Improve skinning
+
+Implement hand and weapon sockets
+
+**Day 5 — Animation**
+
+Validate all 22 animations
+
+Fix two-handed grips
+
+Fix looping and transition problems
+
+**Day 6 — Export**
+
+Validate GLB output
+
+Validate 8-direction sprites
+
+Test actual Godot imports
+
+**Day 7 — Release**
+
+Run regression tests
+
+Update documentation
+
+Publish v0.50 or appropriate alpha release
+
+# **8. Long-term vision beyond v1.0**
+
+Once the core product is stable, RPGForge could expand into additional modules.
+
+| Future module       | Potential                                    |
+| ------------------- | -------------------------------------------- |
+| Creature Foundry    | Procedural monsters and animals              |
+| Environment Foundry | Modular buildings and props                  |
+| Dungeon Forge       | Procedural dungeon generation                |
+| World Forge         | World and settlement generation              |
+| Animation Forge     | Standalone animation editing                 |
+| Asset Library       | Community-created presets                    |
+| Plugin SDK          | Third-party extensions                       |
+| Unity Bridge        | Unity integration                            |
+| Unreal Bridge       | Unreal integration                           |
+| Desktop Studio      | Standalone offline application               |
+| AI Assistant        | Optional AI-assisted asset and system design |
+
+I would keep these outside the v1.0 scope.
+
+# **9. Open-source and monetization strategy**
+
+Given your previous preference for making RPGForge accessible and initially accepting donations, I would retain the MIT-licensed core.
+
+| Offering                           | Recommended model    |
+| ---------------------------------- | -------------------- |
+| RPGForge Core                      | Free and open source |
+| Character Foundry                  | Free                 |
+| 8-direction sprite generation      | Free                 |
+| Standard GLB export                | Free                 |
+| RPG systems editors                | Free                 |
+| Godot addon                        | Free                 |
+| Community presets                  | Free                 |
+| Premium original asset collections | Optional paid        |
+| Professional services              | Paid                 |
+| GitHub Sponsors and donations      | Optional             |
+
+I would reconsider charging $9 for basic GLB export at this stage. Free export is a strong adoption mechanism, especially while building an open-source community. Under MIT, users can also redistribute modified versions of the existing code.
+
+# **10. My final recommendation**
+
+RPGForge should also serve as a practical development tool for SOLUS. That gives you a real game project against which to validate generated characters, inventory systems, NPCs, progression and Godot integration.
+
+However, RPGForge must remain independent of SOLUS-specific gameplay rules.
+
+I would establish three major release objectives:
+
+**January–February: Character Foundry**
+
+Reliable procedural characters, clothing, animation and 2D/3D exports.
+
+**March–April: RPG Systems and Godot**
+
+Shared gameplay architecture, professional editors and native engine integration.
+
+**May–June: RPGForge Studio v1.0**
+
+Integrated playtesting, narrative systems, documentation and public release.
+
+**The next implementation milestone should be repository stabilization and unified project architecture, followed immediately by the Character Foundry upgrade.**
+
+You already have a broad feature foundation. The next major improvement should be making those features reliable, interconnected and genuinely useful to other game developers, rather than simply increasing their number.
+
+I would use this roadmap as the basis for replacing your current `ROADMAP.md`, subject to a full source-code audit to confirm which implementation tasks are already complete. No repository files have been modified in this review.

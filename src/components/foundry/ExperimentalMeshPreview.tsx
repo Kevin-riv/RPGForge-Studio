@@ -14,6 +14,8 @@ import {
   Columns,
   Scissors,
   Upload,
+  Download,
+  Layers,
   X,
 } from 'lucide-react';
 import {
@@ -68,16 +70,51 @@ import {
   ProceduralSkinTextureSet,
   SkinPbrParams,
 } from '../../engine/renderer/skinLayer';
+import {
+  CORE_RPG_ANIMATION_NAMES,
+  CoreRpgAnimationName,
+} from '../../engine/procedural/animations';
+import {
+  downloadGlbBlob,
+  exportCharacterToGlb,
+} from '../../engine/exporter/glbExporter';
+import {
+  downloadBlobFile,
+  downloadTextFile,
+  export8DirSpriteSheet,
+} from '../../engine/exporter/spriteSheetExporter';
+import {
+  PROCEDURAL_HAIR_STYLES,
+  ProceduralHairStyleId,
+} from '../../engine/procedural/wardrobe/hairGenerator';
+import {
+  assembleCharacterWardrobe,
+  BootsGarmentId,
+  BottomGarmentId,
+  CapeStyleId,
+  DEFAULT_WARDROBE_CONFIG,
+  GlovesGarmentId,
+  hasAnyClothingEquipped,
+  ProceduralWardrobeConfig,
+  stripAllClothing,
+  stripAllWardrobe,
+  TopGarmentId,
+  WARDROBE_PRESETS,
+} from '../../engine/procedural/wardrobe/clothingGenerator';
 import { SkinInspectorPanel } from './SkinInspectorPanel';
+import { useSharedSkinParams } from './useSharedSkinParams';
+import type { FoundryAppearanceConfig, ProjectCharacterRecord } from '../../types/project';
+import { matchWardrobeToRpgState } from '../../services/projectStore';
 
 export interface ExperimentalMeshPreviewProps {
+  activeCharacter?: ProjectCharacterRecord;
+  onUpdateAppearance?: (patch: Partial<FoundryAppearanceConfig>) => void;
   onReadFoundrySnapshot?: () => FoundryFieldSnapshot | null;
-  onReadSkinStudioSnapshot?: () => Partial<SkinPbrParams> | null;
   onOpenSkinStudioTab?: () => void;
 }
 
 type DirectionId = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW' | '3/4';
-type InspectorTab = 'body' | 'chest' | 'head' | 'handsfeet' | 'skin' | 'lod';
+type InspectorTab = 'body' | 'chest' | 'head' | 'handsfeet' | 'wardrobe' | 'skin' | 'lod';
 
 const COLOR_MODES: { id: ThreeColorMode; label: string }[] = [
   { id: 'clay', label: 'Clay' },
@@ -114,6 +151,7 @@ const INSPECTOR_TABS: { id: InspectorTab; label: string }[] = [
   { id: 'chest', label: 'Chest' },
   { id: 'head', label: 'Head' },
   { id: 'handsfeet', label: 'Digits' },
+  { id: 'wardrobe', label: 'Gear' },
   { id: 'skin', label: 'Skin' },
   { id: 'lod', label: 'LOD' },
 ];
@@ -198,8 +236,9 @@ const SliderRow: React.FC<SliderRowProps> = ({
 );
 
 export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = ({
+  activeCharacter,
+  onUpdateAppearance,
   onReadFoundrySnapshot,
-  onReadSkinStudioSnapshot,
   onOpenSkinStudioTab,
 }) => {
   const router = useMemo(() => new DualCharacterEngineRouter(), []);
@@ -207,9 +246,8 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
 
   const [engineVersion, setEngineVersion] = useState<ProceduralEngineVersion>('m04.2');
   const [rendererBackend, setRendererBackend] = useState<'webgl' | 'software'>('webgl');
-  const [quadLod, setQuadLod] = useState<QuadLodProfileId>('player-medium');
+  const [quadLod, setQuadLod] = useState<QuadLodProfileId>('hero-high');
   const [comparisonMode, setComparisonMode] = useState<ThreeComparisonMode>('single');
-
   const [definition, setDefinition] = useState<CharacterDefinition>(() =>
     createCharacterDefinitionFromPreset('masculine-average')
   );
@@ -217,9 +255,11 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
   const [quadControls, setQuadControls] = useState<QuadAnatomyControls>(() =>
     createDefaultQuadAnatomyControls('male')
   );
-  const [skinParams, setSkinParams] = useState<SkinPbrParams>(() => ({
-    ...DEFAULT_SKIN_PBR_PARAMS,
-  }));
+  const {
+    skinParams,
+    updateSkinParams,
+    resetSkinParams,
+  } = useSharedSkinParams();
   const [skinTextureSet, setSkinTextureSet] = useState<ProceduralSkinTextureSet | null>(null);
   const [activeTab, setActiveTab] = useState<InspectorTab>('body');
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -237,6 +277,15 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
   const [autoSpin, setAutoSpin] = useState<boolean>(false);
   const [sliceEnabled, setSliceEnabled] = useState<boolean>(false);
   const [sliceHeightRatio, setSliceHeightRatio] = useState<number>(0.58);
+  const [activeAnimation, setActiveAnimation] = useState<CoreRpgAnimationName>('Rest (A-Pose)');
+  const [animPlaying, setAnimPlaying] = useState<boolean>(false);
+  const [animSpeed, setAnimSpeed] = useState<number>(1.0);
+  const [wardrobeConfig, setWardrobeConfig] = useState<ProceduralWardrobeConfig>(
+    DEFAULT_WARDROBE_CONFIG
+  );
+  const [exportingGlb, setExportingGlb] = useState<boolean>(false);
+  const [exportingSprites, setExportingSprites] = useState<boolean>(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   // Optional isolated reference GLB state
   const [refLabel, setRefLabel] = useState<string | null>(null);
@@ -292,6 +341,27 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
   const activePresetDefaults = BODY_PRESETS[params.presetId].params;
   const quadInfo = isQuadResult(generation) ? generation : null;
 
+  const wardrobeBundle = useMemo(
+    () =>
+      assembleCharacterWardrobe(
+        generation.mesh,
+        (generation.landmarks as AnatomicalLandmark[] | undefined) ?? [],
+        wardrobeConfig,
+        quadInfo?.quadMesh.subTags
+      ),
+    [generation, quadInfo, wardrobeConfig]
+  );
+
+  const secondaryWardrobeBundle = useMemo(() => {
+    if (!secondaryGeneration) return undefined;
+    return assembleCharacterWardrobe(
+      secondaryGeneration.mesh,
+      (secondaryGeneration.landmarks as AnatomicalLandmark[] | undefined) ?? [],
+      wardrobeConfig,
+      isQuadResult(secondaryGeneration) ? secondaryGeneration.quadMesh.subTags : undefined
+    );
+  }, [secondaryGeneration, wardrobeConfig]);
+
   // Mount Three.js WebGL viewport once inside isolated ref container
   useEffect(() => {
     if (rendererBackend !== 'webgl') return;
@@ -337,6 +407,7 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
         mesh: generation.mesh,
         quadWirePositions: quadInfo?.quadWirePositions,
         landmarks: generation.landmarks as AnatomicalLandmark[] | undefined,
+        wardrobe: wardrobeBundle,
       },
       secondaryGeneration
         ? {
@@ -345,10 +416,11 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               ? secondaryGeneration.quadWirePositions
               : undefined,
             landmarks: secondaryGeneration.landmarks as AnatomicalLandmark[] | undefined,
+            wardrobe: secondaryWardrobeBundle,
           }
         : null
     );
-  }, [generation, secondaryGeneration, quadInfo, rendererBackend]);
+  }, [generation, secondaryGeneration, quadInfo, wardrobeBundle, secondaryWardrobeBundle, rendererBackend]);
 
   // Push shading, overlay, slice, comparison, and reference options
   useEffect(() => {
@@ -390,6 +462,13 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
     threeRef.current?.setAutoSpin(autoSpin);
   }, [autoSpin]);
 
+  useEffect(() => {
+    threeRef.current?.setAnimation(activeAnimation, {
+      playing: animPlaying,
+      speed: animSpeed,
+    });
+  }, [activeAnimation, animPlaying, animSpeed, rendererBackend]);
+
   // Debounced live PBR skin texture synthesis & atmosphere update
   useEffect(() => {
     const vp = threeRef.current;
@@ -403,26 +482,74 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
 
   const handleSkinParamsChange = (patch: Partial<SkinPbrParams>) => {
     setColorMode('skin');
-    setSkinParams((prev) => ({ ...prev, ...patch }));
+    updateSkinParams(patch);
+    onUpdateAppearance?.({ skinParams: { ...skinParams, ...patch } });
     if (patch.colorHex) {
       setParams((prev) => ({ ...prev, skinToneHex: patch.colorHex! }));
     }
   };
 
-  const handleSyncFromSkinStudio = () => {
-    if (!onReadSkinStudioSnapshot) return;
-    const snap = onReadSkinStudioSnapshot();
-    if (!snap) {
-      setSyncNotice('Open the PBR Skin Studio tab first to customize & sync skin settings.');
+  // Sync Foundry geometry, skin, and modular wardrobe whenever the active Project character switches
+  const lastLinkedCharIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeCharacter) return;
+    if (lastLinkedCharIdRef.current === activeCharacter.id) return;
+    lastLinkedCharIdRef.current = activeCharacter.id;
+
+    const app = activeCharacter.appearance;
+    const spec = BODY_PRESETS[app.bodyPresetId] ?? BODY_PRESETS['masculine-average'];
+    const nextDef = createCharacterDefinitionFromPreset(app.bodyPresetId, {
+      skinAndHair: {
+        skinToneHex: app.skinParams.colorHex,
+        hairColorHex: app.wardrobeConfig.hairColorHex,
+        hairStyleId: app.wardrobeConfig.hairStyle,
+        eyeColorHex: '#5b7288',
+      },
+    });
+    setEngineVersion(app.engineVersion);
+    setQuadLod(app.quadLod);
+    setDefinition(nextDef);
+    setParams({
+      ...spec.params,
+      skinToneHex: app.skinParams.colorHex,
+      lodProfile: app.quadLod === 'sculpting-preview' ? 'hero-high' : app.quadLod,
+    });
+    const nextQuad = createDefaultQuadAnatomyControls(spec.sex);
+    nextQuad.v21Sculpt.enabled = app.v21Enabled;
+    nextQuad.armAbductionDeg = app.armAbductionDeg;
+    setQuadControls(nextQuad);
+    setWardrobeConfig(app.wardrobeConfig);
+    updateSkinParams(app.skinParams);
+    suppressPersistRef.current = true;
+    setSyncNotice(`Loaded ${activeCharacter.name} (${activeCharacter.rpgState.characterClass.name})`);
+  }, [activeCharacter, updateSkinParams]);
+
+  // Persist user edits to wardrobe, LOD, engine version, v21 sculpt & pose back into RPGForgeProject
+  const suppressPersistRef = useRef<boolean>(true);
+  useEffect(() => {
+    if (!activeCharacter || !onUpdateAppearance) return;
+    if (suppressPersistRef.current) {
+      suppressPersistRef.current = false;
       return;
     }
-    setColorMode('skin');
-    setSkinParams((prev) => ({ ...prev, ...snap, size: 256 }));
-    if (snap.colorHex) {
-      setParams((prev) => ({ ...prev, skinToneHex: snap.colorHex! }));
-    }
-    setSyncNotice('Synced live PBR skin profile & micro-detail from Skin Studio.');
-  };
+    const timer = window.setTimeout(() => {
+      onUpdateAppearance({
+        engineVersion,
+        quadLod,
+        wardrobeConfig,
+        v21Enabled: quadControls.v21Sculpt.enabled,
+        armAbductionDeg: quadControls.armAbductionDeg,
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    engineVersion,
+    quadLod,
+    wardrobeConfig,
+    quadControls.v21Sculpt.enabled,
+    quadControls.armAbductionDeg,
+  ]);
 
   // Offline software Z-buffer fallback renderer when user switches to SW Canvas or WebGL fails
   useEffect(() => {
@@ -522,9 +649,19 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
     });
     setQuadControls(createDefaultQuadAnatomyControls(spec.sex));
     setSyncNotice(null);
+    onUpdateAppearance?.({ bodyPresetId: presetId });
   };
 
-  const syncFromFoundry = () => {
+  const syncFromProjectOrFoundry = () => {
+    if (activeCharacter) {
+      const matched = matchWardrobeToRpgState(activeCharacter.rpgState, wardrobeConfig);
+      setWardrobeConfig(matched);
+      onUpdateAppearance?.({ wardrobeConfig: matched });
+      setSyncNotice(
+        `Matched gear to ${activeCharacter.name} (${activeCharacter.rpgState.characterClass.name})`
+      );
+      return;
+    }
     if (!onReadFoundrySnapshot) return;
     const snap = onReadFoundrySnapshot();
     if (!snap) {
@@ -540,6 +677,23 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
       })
     );
     setQuadControls(createDefaultQuadAnatomyControls(nextDef.identity.sex));
+    const prof = nextDef.identity.profession.toLowerCase();
+    const matchedPreset =
+      prof.includes('mage') || prof.includes('wizard') || prof.includes('cleric')
+        ? WARDROBE_PRESETS.find((w) => w.id === 'mage')
+        : prof.includes('knight') || prof.includes('paladin') || prof.includes('warrior')
+        ? WARDROBE_PRESETS.find((w) => w.id === 'knight')
+        : prof.includes('ranger') || prof.includes('rogue') || prof.includes('scout')
+        ? WARDROBE_PRESETS.find((w) => w.id === 'ranger')
+        : nextDef.clothingAndEquipment.topGarment &&
+            nextDef.clothingAndEquipment.topGarment !== 'none'
+        ? WARDROBE_PRESETS.find((w) => w.id === 'adventurer')
+        : WARDROBE_PRESETS.find((w) => w.id === 'unarmored');
+    setWardrobeConfig((prev) => ({
+      ...prev,
+      ...(matchedPreset?.config ?? {}),
+      hairColorHex: nextDef.skinAndHair.hairColorHex || prev.hairColorHex,
+    }));
     setSyncNotice(
       `Synced ${nextDef.identity.profession} (${BODY_PRESETS[nextDef.identity.presetId ?? 'masculine-average'].label})`
     );
@@ -578,6 +732,71 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
       setRefLabel('Failed to parse GLB/GLTF reference');
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleExportGlb = async () => {
+    const lms = generation.landmarks as AnatomicalLandmark[] | undefined;
+    if (!lms || lms.length === 0) {
+      setExportNotice('Skeleton landmarks unavailable for current engine.');
+      return;
+    }
+    setExportingGlb(true);
+    setExportNotice(null);
+    try {
+      const charName = `${params.presetId}_${engineVersion.replace('.', '')}`;
+      const res = await exportCharacterToGlb(generation.mesh, lms, {
+        characterName: charName,
+        skinParams,
+        includeAnimations: true,
+        wardrobe: wardrobeBundle,
+      });
+      downloadGlbBlob(res.blob, res.filename);
+      const kb = Math.max(1, Math.round(res.byteLength / 1024));
+      setExportNotice(
+        `Exported ${res.filename} (${kb} KB · ${res.meshCount} meshes · ${res.boneCount} bones · ${res.animationCount} clips)`
+      );
+    } catch {
+      setExportNotice('Failed to generate rigged .GLB file.');
+    } finally {
+      setExportingGlb(false);
+    }
+  };
+
+  const handleExportSprites = async () => {
+    const lms = generation.landmarks as AnatomicalLandmark[] | undefined;
+    if (!lms || lms.length === 0) {
+      setExportNotice('Skeleton landmarks unavailable for 8-dir sprite rasterization.');
+      return;
+    }
+    setExportingSprites(true);
+    setExportNotice(null);
+    try {
+      const charName = `${params.presetId}_${engineVersion.replace('.', '')}`;
+      const anim = activeAnimation === 'Rest (A-Pose)' ? 'Walk' : activeAnimation;
+      const res = await export8DirSpriteSheet(generation.mesh, lms, {
+        characterName: charName,
+        animationName: anim,
+        framesPerDirection: 4,
+        cellSize: 128,
+        skinParams,
+        wardrobe: wardrobeBundle,
+      });
+      if (res.pngBlob) {
+        downloadBlobFile(res.pngBlob, `${res.manifest.characterName}_spritesheet.png`);
+      }
+      downloadTextFile(
+        res.tresContent,
+        `${res.manifest.characterName}_spriteframes.tres`,
+        'text/plain'
+      );
+      setExportNotice(
+        `Exported 8-dir ${res.manifest.atlasWidth}×${res.manifest.atlasHeight} PNG + Godot .tres (${res.manifest.nonEmptyFrames} frames)`
+      );
+    } catch {
+      setExportNotice('Failed to rasterize 8-dir spritesheet.');
+    } finally {
+      setExportingSprites(false);
     }
   };
 
@@ -654,6 +873,59 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               </button>
             ))}
           </div>
+
+          {rendererBackend === 'webgl' && (
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#141619]/92 border border-[#323840] rounded-md p-1 w-fit">
+              <label htmlFor="procedural-anim-select" className="text-[11px] font-medium text-[#969BA1] pl-1.5">
+                Anim
+              </label>
+              <select
+                id="procedural-anim-select"
+                value={activeAnimation}
+                disabled={sliceEnabled}
+                onChange={(e) => {
+                  const next = e.target.value as CoreRpgAnimationName;
+                  setActiveAnimation(next);
+                  setAnimPlaying(next !== 'Rest (A-Pose)');
+                }}
+                className="bg-[#101215] border border-[#323840] rounded px-2 py-1 text-xs text-[#E0DED9] focus:outline-none focus:border-[#B29670] disabled:opacity-45 cursor-pointer"
+              >
+                {CORE_RPG_ANIMATION_NAMES.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={sliceEnabled || activeAnimation === 'Rest (A-Pose)'}
+                onClick={() => setAnimPlaying((p) => !p)}
+                title={animPlaying ? 'Pause animation' : 'Play animation'}
+                className={`px-2 py-1 text-xs font-medium rounded flex items-center gap-1 disabled:opacity-40 cursor-pointer ${
+                  animPlaying && activeAnimation !== 'Rest (A-Pose)'
+                    ? 'bg-[#729780] text-[#0d0e11] font-semibold'
+                    : 'bg-[#1d2126] text-[#E0DED9] border border-[#323840]'
+                }`}
+              >
+                {animPlaying && activeAnimation !== 'Rest (A-Pose)' ? (
+                  <Pause className="w-3 h-3" />
+                ) : (
+                  <Play className="w-3 h-3" />
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={sliceEnabled}
+                onClick={() =>
+                  setAnimSpeed((s) => (s >= 1.5 ? 0.5 : s >= 1.0 ? 1.5 : 1.0))
+                }
+                title="Cycle animation speed (0.5x / 1.0x / 1.5x)"
+                className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#D4B68C] bg-[#191B1E] hover:bg-[#26292D] border border-[#323840] rounded disabled:opacity-40 cursor-pointer"
+              >
+                {animSpeed.toFixed(1)}x
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Top-Right Shaders, Comparison & Inspection Controls */}
@@ -864,6 +1136,14 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
                 ? 'Watertight'
                 : 'Check topology'}
             </span>
+            {wardrobeBundle.pieces.length > 0 && (
+              <>
+                <span aria-hidden="true" className="text-[#969BA1]">·</span>
+                <span className="text-[#D4B68C]">
+                  +{wardrobeBundle.pieces.length} gear ({wardrobeBundle.hiddenBodyTriangleCount} masked)
+                </span>
+              </>
+            )}
           </div>
           <span className="text-[#969BA1]">
             Y-up · +Z Front · {rendererBackend === 'webgl' ? (vpStats.isSoftwareGl ? 'SW WebGL' : 'WebGL') : 'SW Z-Buffer'}
@@ -872,25 +1152,59 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
       </div>
 
       {/* Right Parameter Inspector Sidebar */}
-      <aside className="w-full lg:w-[390px] shrink-0 bg-[#141619] border-t lg:border-t-0 lg:border-l border-[#323840] flex flex-col overflow-hidden">
+      <aside className="w-full lg:w-[400px] shrink-0 bg-[#141619] border-t lg:border-t-0 lg:border-l border-[#323840] flex flex-col overflow-hidden">
         <div className="px-4 py-3 border-b border-[#323840] flex items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[#E0DED9] flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-[#B29670]" />
-              <span>Procedural Anatomy Studio</span>
+              <SlidersHorizontal className="w-4 h-4 text-[#B29670] shrink-0" />
+              <span className="truncate">Procedural Anatomy</span>
             </h2>
-            <p className="text-xs text-[#969BA1] mt-0.5">
-              Neutral base mesh · {quadInfo?.fingerCount ?? 0} fingers · {quadInfo?.toeCount ?? 0} toes
+            <p className="text-xs text-[#969BA1] mt-0.5 truncate">
+              24-bone rig · {quadInfo?.fingerCount ?? 0} fingers · {quadInfo?.toeCount ?? 0} toes
             </p>
           </div>
-          <button
-            type="button"
-            onClick={resetAllParams}
-            className="px-2.5 py-1.5 text-xs font-medium text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292D] border border-[#323840] rounded cursor-pointer"
-          >
-            Reset
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={exportingGlb}
+              onClick={handleExportGlb}
+              title="Export rigged 24-bone SkinnedMesh + hair + armor + 8 animations as .GLB for Godot 4"
+              className="px-2 py-1.5 text-xs font-semibold text-[#0d0e11] bg-[#B29670] hover:bg-[#D4B68C] rounded flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exportingGlb ? 'Baking…' : '.GLB'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingSprites}
+              onClick={handleExportSprites}
+              title="Bake 8-direction transparent PNG spritesheet + Godot 4 SpriteFrames .tres"
+              className="px-2 py-1.5 text-xs font-medium text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292D] border border-[#323840] rounded flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#729780]" />
+              <span>{exportingSprites ? 'Baking…' : '8-Dir'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={resetAllParams}
+              className="px-2 py-1.5 text-xs font-medium text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292D] border border-[#323840] rounded cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
         </div>
+        {exportNotice && (
+          <div className="px-4 py-1.5 bg-[#191B1E] border-b border-[#323840] text-[11px] font-mono text-[#729780] flex items-center justify-between gap-2">
+            <span className="truncate">{exportNotice}</span>
+            <button
+              type="button"
+              onClick={() => setExportNotice(null)}
+              className="text-[#969BA1] hover:text-[#E0DED9] cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
 
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
           {/* Engine Version Switch + Presets */}
@@ -924,14 +1238,14 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               <span className="text-xs font-semibold text-[#E0DED9]">
                 Body Presets (8 Adult Humanoids)
               </span>
-              {onReadFoundrySnapshot && (
+              {(activeCharacter || onReadFoundrySnapshot) && (
                 <button
                   type="button"
-                  onClick={syncFromFoundry}
+                  onClick={syncFromProjectOrFoundry}
                   className="text-xs text-[#D4B68C] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" />
-                  <span>Sync Foundry</span>
+                  <span>{activeCharacter ? 'Sync RPG Gear' : 'Sync Foundry'}</span>
                 </button>
               )}
             </div>
@@ -961,7 +1275,7 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
           <div
             role="tablist"
             aria-label="Anatomy parameter tabs"
-            className="grid grid-cols-6 gap-1 bg-[#101215] p-1 rounded border border-[#323840]"
+            className="grid grid-cols-7 gap-1 bg-[#101215] p-1 rounded border border-[#323840]"
           >
             {INSPECTOR_TABS.map((t) => (
               <button
@@ -1714,6 +2028,373 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
             </section>
           )}
 
+          {activeTab === 'wardrobe' && (
+            <section className="space-y-4">
+              {/* Quick Full-Removal Bar */}
+              <div className="p-2.5 rounded-lg border border-[#323840] bg-[#101215] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#E0DED9]">
+                    {hasAnyClothingEquipped(wardrobeConfig)
+                      ? `${wardrobeBundle.pieces.filter((p) => p.slot !== 'hair').length} clothing equipped`
+                      : 'Bare Body (Unclothed)'}
+                  </span>
+                  <span className="font-mono text-[#729780]">
+                    {wardrobeBundle.hiddenBodyTriangleCount > 0
+                      ? `-${wardrobeBundle.hiddenBodyTriangleCount} tris masked`
+                      : '100% skin visible'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!hasAnyClothingEquipped(wardrobeConfig)}
+                    onClick={() => setWardrobeConfig((prev) => stripAllClothing(prev))}
+                    className="px-2.5 py-1.5 text-xs font-semibold rounded border border-[#6b3c3c] bg-[#2a1b1b] text-[#e5b3b3] hover:bg-[#3a2222] hover:border-[#bd6868] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Remove All Clothing</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !hasAnyClothingEquipped(wardrobeConfig) &&
+                      wardrobeConfig.hairStyle === 'bald'
+                    }
+                    onClick={() => setWardrobeConfig((prev) => stripAllWardrobe(prev))}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded border border-[#323840] bg-[#191B1E] text-[#E0DED9] hover:border-[#B29670] hover:text-[#D4B68C] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    Bare (+ Bald)
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Archetype Outfits (distinct 3D silhouettes) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#E0DED9]">Outfit Presets</span>
+                  <span className="text-[11px] text-[#969BA1]">Distinct 3D geometry</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {WARDROBE_PRESETS.map((wp) => {
+                    const isMatch =
+                      wardrobeConfig.top === (wp.config.top ?? 'none') &&
+                      wardrobeConfig.bottom === (wp.config.bottom ?? 'none') &&
+                      wardrobeConfig.boots === (wp.config.boots ?? 'none') &&
+                      wardrobeConfig.gloves === (wp.config.gloves ?? 'none') &&
+                      (wardrobeConfig.capeStyle ?? 'none') === (wp.config.capeStyle ?? 'none');
+                    return (
+                      <button
+                        key={wp.id}
+                        type="button"
+                        onClick={() =>
+                          setWardrobeConfig((prev) => ({
+                            ...prev,
+                            capeStyle: 'none',
+                            ...wp.config,
+                          }))
+                        }
+                        className={`px-2 py-1.5 text-xs font-medium rounded border truncate cursor-pointer ${
+                          isMatch
+                            ? 'bg-[#26292D] text-[#D4B68C] border-[#B29670] font-semibold'
+                            : 'bg-[#191B1E] text-[#E0DED9] border-[#323840] hover:border-[#B29670] hover:text-[#D4B68C]'
+                        }`}
+                      >
+                        {wp.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <hr className="border-[#26292D]" />
+
+              {/* Hair Controls */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#E0DED9]">Modular Hair</span>
+                  <div className="flex items-center gap-1.5">
+                    {wardrobeConfig.hairStyle !== 'bald' && (
+                      <button
+                        type="button"
+                        onClick={() => setWardrobeConfig((p) => ({ ...p, hairStyle: 'bald' }))}
+                        title="Remove hair"
+                        className="text-[11px] text-[#969BA1] hover:text-[#e5b3b3] flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Clear</span>
+                      </button>
+                    )}
+                    <span className="text-[11px] font-mono text-[#969BA1]">
+                      {wardrobeConfig.hairColorHex}
+                    </span>
+                    <input
+                      type="color"
+                      aria-label="Hair color"
+                      value={wardrobeConfig.hairColorHex}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({ ...p, hairColorHex: e.target.value }))
+                      }
+                      className="w-6 h-5 bg-transparent border border-[#323840] rounded cursor-pointer"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PROCEDURAL_HAIR_STYLES.map((hs) => (
+                    <button
+                      key={hs.id}
+                      type="button"
+                      onClick={() =>
+                        setWardrobeConfig((p) => ({
+                          ...p,
+                          hairStyle: hs.id as ProceduralHairStyleId,
+                        }))
+                      }
+                      className={`px-2 py-1.5 text-xs font-medium rounded border text-left truncate cursor-pointer ${
+                        wardrobeConfig.hairStyle === hs.id
+                          ? 'bg-[#26292D] text-[#D4B68C] border-[#B29670]'
+                          : 'bg-[#191B1E] text-[#969BA1] border-[#323840] hover:text-[#E0DED9]'
+                      }`}
+                    >
+                      {hs.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <hr className="border-[#26292D]" />
+
+              {/* Garment Slots with per-slot clear buttons */}
+              <div className="space-y-2.5">
+                <span className="block text-xs font-semibold text-[#E0DED9]">
+                  3D Clothing Elements
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[#969BA1]">Torso Armor / Robe</span>
+                      {wardrobeConfig.top !== 'none' && (
+                        <button
+                          type="button"
+                          onClick={() => setWardrobeConfig((p) => ({ ...p, top: 'none' }))}
+                          title="Remove torso garment"
+                          className="text-[#969BA1] hover:text-[#e5b3b3] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Torso garment"
+                      value={wardrobeConfig.top}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({
+                          ...p,
+                          top: e.target.value as TopGarmentId,
+                        }))
+                      }
+                      className="w-full bg-[#101215] border border-[#323840] rounded px-2 py-1.5 text-[#E0DED9] focus:outline-none focus:border-[#B29670]"
+                    >
+                      <option value="none">None (Bare)</option>
+                      <option value="tunic">Traveler Tunic (Skirt + Belt)</option>
+                      <option value="ranger-vest">Ranger Brigandine (Baldric + Pouches)</option>
+                      <option value="plate-cuirass">Plate Cuirass (Pauldrons + Tassets)</option>
+                      <option value="arcane-robe">Arcane Robe (Flared Skirt + Sleeves)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[#969BA1]">Legs</span>
+                      {wardrobeConfig.bottom !== 'none' && (
+                        <button
+                          type="button"
+                          onClick={() => setWardrobeConfig((p) => ({ ...p, bottom: 'none' }))}
+                          title="Remove leg garment"
+                          className="text-[#969BA1] hover:text-[#e5b3b3] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Leg garment"
+                      value={wardrobeConfig.bottom}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({
+                          ...p,
+                          bottom: e.target.value as BottomGarmentId,
+                        }))
+                      }
+                      className="w-full bg-[#101215] border border-[#323840] rounded px-2 py-1.5 text-[#E0DED9] focus:outline-none focus:border-[#B29670]"
+                    >
+                      <option value="none">None (Bare)</option>
+                      <option value="trousers">Field Trousers</option>
+                      <option value="pleated-skirt">Pleated Medieval Skirt</option>
+                      <option value="plate-greaves">Plate Greaves (Knee Cops)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[#969BA1]">Footwear</span>
+                      {wardrobeConfig.boots !== 'none' && (
+                        <button
+                          type="button"
+                          onClick={() => setWardrobeConfig((p) => ({ ...p, boots: 'none' }))}
+                          title="Remove footwear"
+                          className="text-[#969BA1] hover:text-[#e5b3b3] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Footwear"
+                      value={wardrobeConfig.boots}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({
+                          ...p,
+                          boots: e.target.value as BootsGarmentId,
+                        }))
+                      }
+                      className="w-full bg-[#101215] border border-[#323840] rounded px-2 py-1.5 text-[#E0DED9] focus:outline-none focus:border-[#B29670]"
+                    >
+                      <option value="none">Barefoot</option>
+                      <option value="leather-boots">Cuffed Leather Boots + Soles</option>
+                      <option value="plate-sabatons">Plate Sabatons + Greave Cuffs</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[#969BA1]">Hands / Bracers</span>
+                      {wardrobeConfig.gloves !== 'none' && (
+                        <button
+                          type="button"
+                          onClick={() => setWardrobeConfig((p) => ({ ...p, gloves: 'none' }))}
+                          title="Remove gloves"
+                          className="text-[#969BA1] hover:text-[#e5b3b3] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Hands and bracers"
+                      value={wardrobeConfig.gloves}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({
+                          ...p,
+                          gloves: e.target.value as GlovesGarmentId,
+                        }))
+                      }
+                      className="w-full bg-[#101215] border border-[#323840] rounded px-2 py-1.5 text-[#E0DED9] focus:outline-none focus:border-[#B29670]"
+                    >
+                      <option value="none">Bare Hands</option>
+                      <option value="leather-gloves">Leather Gloves + Cuffs</option>
+                      <option value="plate-gauntlets">Plate Gauntlets + Bracers</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1 col-span-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[#969BA1]">Cloak / Shoulder Mantle</span>
+                      {(wardrobeConfig.capeStyle ?? 'none') !== 'none' && (
+                        <button
+                          type="button"
+                          onClick={() => setWardrobeConfig((p) => ({ ...p, capeStyle: 'none' }))}
+                          title="Remove cloak"
+                          className="text-[#969BA1] hover:text-[#e5b3b3] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      aria-label="Cloak or mantle"
+                      value={wardrobeConfig.capeStyle ?? 'none'}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({
+                          ...p,
+                          capeStyle: e.target.value as CapeStyleId,
+                        }))
+                      }
+                      className="w-full bg-[#101215] border border-[#323840] rounded px-2 py-1.5 text-[#E0DED9] focus:outline-none focus:border-[#B29670]"
+                    >
+                      <option value="none">None</option>
+                      <option value="short-mantle">Short Draped Shoulder Mantle</option>
+                      <option value="long-cloak">Long Pleated Travel Cloak</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <label className="flex items-center justify-between gap-2 bg-[#101215] border border-[#323840] rounded px-2.5 py-1.5 text-xs">
+                    <span className="text-[#969BA1]">Primary Tint</span>
+                    <input
+                      type="color"
+                      value={wardrobeConfig.clothColorHex}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({ ...p, clothColorHex: e.target.value }))
+                      }
+                      className="w-6 h-5 bg-transparent border border-[#323840] rounded cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 bg-[#101215] border border-[#323840] rounded px-2.5 py-1.5 text-xs">
+                    <span className="text-[#969BA1]">Trim / Gold</span>
+                    <input
+                      type="color"
+                      value={wardrobeConfig.trimColorHex}
+                      onChange={(e) =>
+                        setWardrobeConfig((p) => ({ ...p, trimColorHex: e.target.value }))
+                      }
+                      className="w-6 h-5 bg-transparent border border-[#323840] rounded cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex items-center justify-between gap-2 pt-1 text-xs cursor-pointer">
+                  <span className="text-[#E0DED9]">Hide Covered Skin (Anti-Clip Masking)</span>
+                  <input
+                    type="checkbox"
+                    checked={wardrobeConfig.hideCoveredSkin}
+                    onChange={(e) =>
+                      setWardrobeConfig((p) => ({
+                        ...p,
+                        hideCoveredSkin: e.target.checked,
+                      }))
+                    }
+                    className="accent-[#B29670] w-4 h-4 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <hr className="border-[#26292D]" />
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-[#E0DED9]">
+                  8-Direction Isometric Sprite Export
+                </span>
+                <p className="text-[11px] text-[#969BA1]">
+                  Bakes 8 cardinal/diagonal orthographic views × 4 keyframes of the active animation into a transparent PNG atlas plus Godot 4 SpriteFrames (.tres).
+                </p>
+                <button
+                  type="button"
+                  disabled={exportingSprites}
+                  onClick={handleExportSprites}
+                  className="w-full px-3 py-2 text-xs font-semibold text-[#0d0e11] bg-[#729780] hover:bg-[#84aa92] rounded flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>
+                    {exportingSprites
+                      ? 'Rasterizing 8-Dir Atlas…'
+                      : 'Export 8-Dir Spritesheet + .tres'}
+                  </span>
+                </button>
+              </div>
+            </section>
+          )}
+
           {activeTab === 'skin' && (
             <SkinInspectorPanel
               skinParams={skinParams}
@@ -1721,15 +2402,12 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               onChangeParams={handleSkinParamsChange}
               onResetParams={() => {
                 setColorMode('skin');
-                setSkinParams({ ...DEFAULT_SKIN_PBR_PARAMS });
+                resetSkinParams();
                 setParams((prev) => ({
                   ...prev,
                   skinToneHex: DEFAULT_SKIN_PBR_PARAMS.colorHex,
                 }));
               }}
-              onSyncFromSkinStudio={
-                onReadSkinStudioSnapshot ? handleSyncFromSkinStudio : undefined
-              }
               onOpenSkinStudioTab={onOpenSkinStudioTab}
             />
           )}
