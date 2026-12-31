@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   AttributeType,
@@ -31,6 +31,30 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(state.characterName);
   const [isClassDropdownOpen, setIsClassDropdownOpen] = useState(false);
+  const classDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setNameInput(state.characterName);
+    setIsEditingName(false);
+  }, [state.characterName]);
+
+  useEffect(() => {
+    if (!isClassDropdownOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (classDropdownRef.current && !classDropdownRef.current.contains(e.target as Node)) {
+        setIsClassDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsClassDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isClassDropdownOpen]);
 
   const { derivedStats } = calculateTotalStats(
     state.attributes,
@@ -46,11 +70,23 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
   };
 
   const handleClassSelect = (cls: CharacterClass) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      characterClass: cls,
-      attributes: { ...cls.baseAttributes },
-    }));
+    onUpdateState((prev) => {
+      const prevBase = prev.characterClass.baseAttributes;
+      let spentPoints = 0;
+      (Object.keys(prevBase) as AttributeType[]).forEach((key) => {
+        spentPoints += Math.max(0, prev.attributes[key] - prevBase[key]);
+      });
+
+      return {
+        ...prev,
+        characterClass: cls,
+        attributes: { ...cls.baseAttributes },
+        progression: {
+          ...prev.progression,
+          attributePoints: prev.progression.attributePoints + spentPoints,
+        },
+      };
+    });
     setIsClassDropdownOpen(false);
   };
 
@@ -152,7 +188,9 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
 
   const xpProgress = Math.min(
     100,
-    Math.round((state.progression.experience / state.progression.experienceToNext) * 100)
+    Math.round(
+      (state.progression.experience / Math.max(1, state.progression.experienceToNext)) * 100
+    )
   );
 
   return (
@@ -210,7 +248,7 @@ export const CharacterSheet: React.FC<CharacterSheetProps> = ({
               </div>
 
               {/* Class Dropdown */}
-              <div className="relative mt-1">
+              <div ref={classDropdownRef} className="relative mt-1">
                 <button
                   onClick={() => setIsClassDropdownOpen(!isClassDropdownOpen)}
                   className="flex items-center gap-1.5 text-xs text-[#B29670] bg-[#1d2126] hover:bg-[#26292d] px-2.5 py-1 rounded-md border border-[#323840] transition font-medium"

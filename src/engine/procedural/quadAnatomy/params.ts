@@ -12,9 +12,36 @@ export const SUBTAG_EAR_LOOP0 = 10;
 export const SUBTAG_EAR_RING_BASE = 11; // 11..14 = pinna rings, 15 = concha bowl
 export const SUBTAG_EAR_CONCHA = 15;
 export const SUBTAG_NOSE = 20;
+export const SUBTAG_EYE_SCLERA = 21;
+export const SUBTAG_EYELID_RIM = 22;
+export const SUBTAG_LIP_SEAM = 23;
 export const SUBTAG_HEEL_RING = 30;
 export const SUBTAG_HAND_DIGIT = 40;
 export const SUBTAG_FOOT_DIGIT = 41;
+
+/**
+ * Fine-grained SDF lock IDs preserving child-zone exclusivity during Catmull–Clark
+ * subdivision (adapted from v31.12's `REG_RANK` hierarchy) without modifying
+ * RPGForge's coarse canonical `regionIds` (0..11).
+ * Lower numeric rank wins on shared edges/faces (e.g. EYE < HEAD, DIGIT < HAND < ARM).
+ */
+export const SCULPT_LOCK_NONE = 0;
+export const SCULPT_LOCK_EYE = 1;
+export const SCULPT_LOCK_HEAD = 2;
+export const SCULPT_LOCK_HAND = 8;
+export const SCULPT_LOCK_DIGIT_BASE = 9; // 9..13 = fingers f0..f3 + thumb
+export const SCULPT_LOCK_ARM = 14;
+export const SCULPT_LOCK_TOE_BASE = 15; // 15..19 = toes 0..4
+export const SCULPT_LOCK_FOOT = 20;
+export const SCULPT_LOCK_LEG = 21;
+export const SCULPT_LOCK_FULL = 24;
+
+export function pickSculptLock(a: number, b: number): number {
+  if (a === SCULPT_LOCK_NONE) return b;
+  if (b === SCULPT_LOCK_NONE) return a;
+  // Lower rank = more specific child lock (e.g. EYE beats HEAD, DIGIT beats HAND)
+  return a <= b ? a : b;
+}
 
 /**
  * Independent parametric chest/pectoral sculpting controls (normalized 0..1).

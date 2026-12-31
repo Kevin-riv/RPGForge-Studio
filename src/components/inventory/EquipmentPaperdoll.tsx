@@ -77,7 +77,13 @@ export const EquipmentPaperdoll: React.FC<EquipmentPaperdollProps> = ({
                 onMouseEnter={(e) => {
                   if (item) {
                     const rect = e.currentTarget.getBoundingClientRect();
-                    setHoveredItem({ item, x: rect.right + 10, y: rect.top });
+                    const preferRight = rect.right + 10;
+                    const clampedX =
+                      preferRight + 280 <= window.innerWidth
+                        ? preferRight
+                        : Math.max(12, rect.left - 280);
+                    const clampedY = Math.max(12, Math.min(rect.top, window.innerHeight - 260));
+                    setHoveredItem({ item, x: clampedX, y: clampedY });
                   }
                 }}
                 onMouseLeave={() => setHoveredItem(null)}

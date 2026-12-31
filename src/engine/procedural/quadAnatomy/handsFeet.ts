@@ -1,11 +1,25 @@
 import { QuadControlCage, rectBoundaryLoop } from '../../geometry/quadMesh';
-import { Vec3 } from '../../geometry/math';
+import { clamp, Vec3 } from '../../geometry/math';
 import {
   HandFootPoseParams,
+  SCULPT_LOCK_TOE_BASE,
   SUBTAG_FOOT_DIGIT,
   SUBTAG_HEEL_RING,
   SUBTAG_HAND_DIGIT,
 } from './params';
+import {
+  createFootSdfTransform,
+  FOOT_YAW_V31,
+  footDorsalYV31,
+  footLocalToWorld,
+  footPlantarYV31,
+  FootSdfTransform,
+  TOE_BASE_X_V31,
+  TOE_SPEC_V31,
+  TOE_TOP_Y_V31,
+  V31_FOOT_FLOOR_Y,
+  V31_FOOT_HEEL_BACK_Z,
+} from './footSculptSdf';
 
 export interface ArmMeta {
   side: 1 | -1;
@@ -28,6 +42,7 @@ export interface FootMeta {
   heelBackZ: number;
   halluxPos: Vec3;
   archLiftCm: number;
+  sdfTransform: FootSdfTransform;
 }
 
 interface DigitRingSpec {
@@ -209,12 +224,11 @@ export function buildArmAndHand(args: {
     articulatedFingers,
   } = args;
 
-  const c0 = side === 1 ? 7 : 21;
+  const c0 = side === 1 ? 6 : 22;
   const rawLoop18 = rectBoundaryLoop(trunkGrid, rArm0, rArm0 + 5, c0, c0 + 4, trunkCols);
   // Fixed deterministic seam offset aligning bottom-most/anterior vertices across both sides
-  // without Euclidean drift: verified directly from rectBoundaryLoop(rArm0..+5, c0..+4)
-  // Top edge = c0..c0+4 (row rArm0, axilla bottom), right edge = rArm0..rArm0+5 (posterior/anterior)
-  const loop0 = side === 1 ? rotateLoopFixed(rawLoop18, 9) : rotateLoopFixed(rawLoop18, 9);
+  // symmetrically around exact lateral 90°/270° (c=6..10 L, c=22..26 R).
+  const loop0 = rotateLoopFixed(rawLoop18, side === 1 ? 7 : 8);
 
   let cx0 = 0;
   let cy0 = 0;
@@ -255,47 +269,64 @@ export function buildArmAndHand(args: {
   const armLen = armLength;
 
   // Map regionIds: 5 = Shoulder, 6 = Upper Arm, 7 = Forearm, 8 = Hand
+  // Ring 0 starts with pure socket-aligned flare (low hBlend) so bridge quads never skew/twist.
   const armSpecs: Array<[number, number, number, number, number, number]> = [
-    [0.055, rBase * 1.24, rBase * 1.20, -0.002, 5, 0.30],
-    [0.125, rBase * 1.15, rBase * 1.11, -0.004, 5, 0.62],
-    [0.21, rBase * 1.02, rBase * 0.99, -0.006, 5, 0.90],
-    [0.32, rBase * 0.95, rBase * 0.93, -0.009, 6, 1.00],
-    [0.44, rBase * 0.84, rBase * 0.84, -0.012, 6, 1.00],
-    [0.53, rBase * 0.79, rBase * 0.81, -0.014, 7, 1.00],
-    [0.64, rBase * 0.83, rBase * 0.86, -0.004, 7, 1.00],
-    [0.77, rBase * 0.67, rBase * 0.71, 0.008, 7, 1.00],
-    [0.89, rBase * 0.49, rBase * 0.57, 0.016, 7, 1.00],
-    [0.98, rBase * 0.36, rBase * 0.55, 0.020, 7, 1.00],
+    [0.044, rBase * 1.15, rBase * 1.14,  0.002, 5, 0.24],
+    [0.112, rBase * 1.09, rBase * 1.08,  0.000, 5, 0.56],
+    [0.195, rBase * 1.01, rBase * 1.00, -0.003, 5, 0.82],
+    [0.310, rBase * 0.94, rBase * 0.93, -0.007, 6, 0.96],
+    [0.440, rBase * 0.84, rBase * 0.84, -0.011, 6, 1.00],
+    [0.530, rBase * 0.79, rBase * 0.81, -0.014, 7, 1.00],
+    [0.640, rBase * 0.83, rBase * 0.86, -0.004, 7, 1.00],
+    [0.770, rBase * 0.67, rBase * 0.71,  0.008, 7, 1.00],
+    [0.890, rBase * 0.49, rBase * 0.57,  0.016, 7, 1.00],
+    [0.980, rBase * 0.36, rBase * 0.55,  0.020, 7, 1.00],
   ];
 
-  // Match rawLoop18 vertex order analytically (verified optimal dot-score 15.31 on both sides).
-  const loop0Aligned = rotateLoopFixed(rawLoop18, side === 1 ? 8 : 7);
+  // Match rawLoop18 vertex order analytically for symmetric c=6..10 (L) and c=22..26 (R).
+  const loop0Aligned = rotateLoopFixed(rawLoop18, side === 1 ? 7 : 8);
 
   let prevLoop = loop0Aligned;
   for (let r = 0; r < armSpecs.length; r++) {
     const [t, r1, r2, zC, regionId, hBlend] = armSpecs[r];
-    // Gentle rounded deltoid flow out of torso socket along A-pose vector T
-    const latPush = r === 0 ? 0.002 * sH : r === 1 ? 0.005 * sH : r === 2 ? 0.002 * sH : 0;
-    const liftY = r === 0 ? 0.008 * sH : r === 1 ? 0.006 * sH : r === 2 ? 0.002 * sH : 0;
+    // Smoothly keep the superior deltoid cap flush with the clavicle (no overhanging lip)
+    // while giving the inferior axilla floor a clean outward arc off the lateral ribcage.
+    const latPush = r === 0 ? 0.004 * sH : r === 1 ? 0.004 * sH : 0;
     const px = cx0 + T[0] * (t * armLen) + side * latPush;
-    const py = cy0 + T[1] * (t * armLen) + liftY;
+    const py = cy0 + T[1] * (t * armLen);
     const pz = cz0 + T[2] * (t * armLen) + zC * sH;
     const h = hBlend * hBlend * (3 - 2 * hBlend);
+    // Progressive v31.12-inspired forearm pronation twist & subtle muscle belly contours
+    const forearmT = regionId === 7 ? clamp((t - 0.53) / 0.45, 0, 1) : 0;
+    const pronAng = side * 0.24 * forearmT * forearmT * (3 - 2 * forearmT);
+    const cP = Math.cos(pronAng);
+    const sP = Math.sin(pronAng);
+    const brachioSwell =
+      regionId === 7 ? Math.exp(-Math.pow((forearmT - 0.24) / 0.24, 2)) * 0.004 * sH : 0;
     const nextLoop: number[] = [];
     for (let k = 0; k < 18; k++) {
-      const [u1, u2] = slot18UV(k);
-      const tx = px + e1[0] * u1 * r1 + e2[0] * u2 * r2;
-      const ty = py + e1[1] * u1 * r1 + e2[1] * u2 * r2;
-      const tz = pz + e1[2] * u1 * r1 + e2[2] * u2 * r2;
+      const [rawU1, rawU2] = slot18UV(k);
+      const u1 = rawU1 * cP - rawU2 * sP;
+      const u2 = rawU1 * sP + rawU2 * cP;
+      const tx = px + e1[0] * u1 * (r1 + brachioSwell) + e2[0] * u2 * (r2 + brachioSwell * 0.75);
+      const ty = py + e1[1] * u1 * (r1 + brachioSwell) + e2[1] * u2 * (r2 + brachioSwell * 0.75);
+      const tz = pz + e1[2] * u1 * (r1 + brachioSwell) + e2[2] * u2 * (r2 + brachioSwell * 0.75);
       const p0 = cage.getPosition(loop0Aligned[k]);
       const bx = p0.x + T[0] * (t * armLen) + side * latPush;
-      const by = p0.y + T[1] * (t * armLen) + liftY;
+      const by = p0.y + T[1] * (t * armLen);
       const bz = p0.z + T[2] * (t * armLen);
+      let vx = bx * (1 - h) + tx * h;
+      const vy = by * (1 - h) + ty * h;
+      const vz = bz * (1 - h) + tz * h;
+      if (r <= 1 && p0.y < cy0 - 0.012 * sH) {
+        const minAbsX = Math.abs(p0.x) + (r === 0 ? 0.004 : 0.008) * sH;
+        if (Math.abs(vx) < minAbsX) vx = side * minAbsX;
+      }
       nextLoop.push(
         cage.addVertex(
-          bx * (1 - h) + tx * h,
-          by * (1 - h) + ty * h,
-          bz * (1 - h) + tz * h,
+          vx,
+          vy,
+          vz,
           regionId,
           0,
           [side === 1 ? 0.14 : 0.86, 0.78 - t * 0.36]
@@ -806,18 +837,27 @@ export function buildLegAndHeelFoot(args: {
     prevLoop = nextLoop;
   }
 
-  // 90-degree L-Turn Calcaneus Heel Column
-  const footLenScale = footLength / (0.152 * H + 0.038 * sH);
-  const footHalfWScale = footWidth / (0.100 * sH);
+  // 90-degree rounded calcaneal heel transitioning into v31.12 sculpted foot frame
+  const footZOrigin = -0.008 - 0.004 * sH;
+  const footTr = createFootSdfTransform({
+    ankleXAbs: Math.abs(legXAnkle),
+    footZOrigin,
+    footLength,
+    footWidth,
+    totalHeight: H,
+    yAnkleWorld: yAnkle,
+    handFoot,
+  });
 
   const heelRings: number[][] = [prevLoop];
+  // Foot-local heel specs aligned to v31.12 dHeel ellipsoid with smooth talar instep ramp
   const heelSpecs = [
-    { y: 0.040 * H, rx: cfR * 0.66, zFront: 0.020 * H, zBack: -0.026 * H },
-    { y: 0.024 * H, rx: cfR * 0.68, zFront: 0.022 * H, zBack: -0.034 * H },
-    { y: 0.010 * H, rx: cfR * 0.64, zFront: 0.021 * H, zBack: -0.032 * H },
-    { y: 0.0, rx: cfR * 0.54, zFront: 0.019 * H, zBack: -0.026 * H },
+    { fpy: -0.017, rx: 0.0278, cz: -0.002, zFront: 0.044, zBack: 0.036 },
+    { fpy: -0.042, rx: 0.0268, cz: -0.013, zFront: 0.044, zBack: 0.039 },
+    { fpy: -0.062, rx: 0.0246, cz: -0.016, zFront: 0.040, zBack: 0.034 },
+    { fpy: V31_FOOT_FLOOR_Y, rx: 0.0205, cz: -0.016, zFront: 0.032, zBack: 0.026 },
   ];
-  const heelBackZ = -0.034 * H;
+  const [, , heelBackZ] = footLocalToWorld(-0.002, -0.050, V31_FOOT_HEEL_BACK_Z, side, footTr);
 
   for (let hr = 0; hr < heelSpecs.length; hr++) {
     const hs = heelSpecs[hr];
@@ -826,12 +866,15 @@ export function buildLegAndHeelFoot(args: {
       const ang = (k / 20) * Math.PI * 2;
       const s = Math.sin(ang);
       const c = Math.cos(ang);
-      const vz = c >= 0 ? -0.006 + c * hs.zFront : -0.006 + c * -hs.zBack;
+      // Slight medial-to-lateral calcaneal offset + rounded posterior Achilles curve
+      const fpx = -0.001 + s * hs.rx;
+      const fpz = hs.cz + (c >= 0 ? c * hs.zFront : c * hs.zBack);
+      const [wx, wy, wz] = footLocalToWorld(fpx, hs.fpy, fpz, side, footTr);
       nextH.push(
         cage.addVertex(
-          legXAnkle + dirSign * s * hs.rx,
-          hs.y,
-          vz,
+          wx,
+          hr === heelSpecs.length - 1 ? 0.0 : wy,
+          wz,
           11,
           SUBTAG_HEEL_RING,
           [side === 1 ? 0.62 : 0.38, 0.02]
@@ -882,25 +925,53 @@ export function buildLegAndHeelFoot(args: {
   }
 
   const portalLoop = rectBoundaryLoop(heelRings, 0, 4, 17, 23, 20);
-  const toeOut = side * ((6 * Math.PI) / 180);
+  const toeOut = side * FOOT_YAW_V31;
   const fDirX = Math.sin(toeOut);
   const fDirZ = Math.cos(toeOut);
   const fLatX = Math.cos(toeOut);
   const fLatZ = -Math.sin(toeOut);
 
+  // Smooth rounded midfoot loop positioned directly in v31.12 foot-local coordinates
+  const sampleRoundedFootPoint = (
+    uLat: number,
+    uVert: number,
+    fpz: number,
+    medEdgeX: number,
+    latEdgeX: number,
+    topScale = 1.0,
+    instepLift = 0.0
+  ): [number, number, number] => {
+    const tLat = (uLat + 1) * 0.5; // 0 = medial (hallux), 1 = lateral (5th toe)
+    const cx = 0.5 * (medEdgeX + latEdgeX);
+    const halfW = 0.5 * (latEdgeX - medEdgeX);
+    // Gentle superellipse fillet rounds boxy vertical side walls toward dorsum & sole
+    const vc = uVert * 2 - 1; // -1 sole .. +1 dorsum
+    const sideRound = 0.88 + 0.12 * Math.sqrt(Math.max(0, 1 - vc * vc * 0.82));
+    const fpx = cx + (tLat * 2 - 1) * halfW * sideRound;
+    const yBotBase = footPlantarYV31(fpx, fpz);
+    const archCrown = 1 - (tLat * 2 - 1) * (tLat * 2 - 1) * 0.35;
+    const yTopBase = footDorsalYV31(fpx, fpz) * topScale + (1 - topScale) * V31_FOOT_FLOOR_Y + instepLift * archCrown;
+    // Slight dome curvature across corners so edges blend smoothly into SDF
+    const cornerTuck = Math.abs(uLat) > 0.92 && (uVert > 0.85 || uVert < 0.15) ? 0.0022 : 0;
+    const fpy = Math.max(
+      V31_FOOT_FLOOR_Y,
+      yBotBase + (yTopBase - yBotBase) * uVert + (uVert > 0.5 ? -cornerTuck : cornerTuck * 0.45)
+    );
+    return footLocalToWorld(fpx, fpy, fpz, side, footTr);
+  };
+
+  // 4 midfoot rings bridging rounded talar instep -> oblique proximal metatarsal ball (fpz = 0.036 -> 0.090)
   const midfootSpecs = [
-    { zFwd: 0.025 * H * footLenScale, halfW: 0.034 * sH * footHalfWScale, topH: 0.044 * H, archLift: 0.010 * sH },
-    { zFwd: 0.044 * H * footLenScale, halfW: 0.037 * sH * footHalfWScale, topH: 0.034 * H, archLift: 0.012 * sH },
-    { zFwd: 0.062 * H * footLenScale, halfW: 0.042 * sH * footHalfWScale, topH: 0.025 * H, archLift: 0.004 * sH },
-    { zFwd: 0.078 * H * footLenScale, halfW: 0.045 * sH * footHalfWScale, topH: 0.019 * H, archLift: 0.0 },
+    { fpz: 0.036, medX: -0.0255, latX: 0.0315, topScale: 1.00, instepLift: 0.022 },
+    { fpz: 0.056, medX: -0.0268, latX: 0.0368, topScale: 1.00, instepLift: 0.009 },
+    { fpz: 0.075, medX: -0.0300, latX: 0.0385, topScale: 1.00, instepLift: 0.002 },
+    { fpz: 0.090, medX: -0.0338, latX: 0.0400, topScale: 0.98, instepLift: 0.000 },
   ];
 
   let fPrev = portalLoop;
   for (let m = 0; m < midfootSpecs.length; m++) {
     const sp = midfootSpecs[m];
     const fNext: number[] = [];
-    const cx = legXAnkle + fDirX * sp.zFwd;
-    const cz = -0.006 + fDirZ * sp.zFwd;
     for (let k = 0; k < 20; k++) {
       let uLat = 0;
       let uVert = 0;
@@ -917,20 +988,11 @@ export function buildLegAndHeelFoot(args: {
         uLat = -1.0;
         uVert = (k - 16) / 4;
       }
-      const xLat = dirSign * uLat;
-      const isMed = (side === 1 && xLat < 0) || (side === -1 && xLat > 0);
-      const yBot = sp.archLift > 0 ? (isMed ? sp.archLift * (0.65 + 0.35 * Math.abs(xLat)) : sp.archLift * 0.18) : 0;
-      const yTop = sp.topH * (0.72 + 0.28 * (1 - xLat * xLat)) + (isMed ? 0.004 * sH : 0);
-      fNext.push(
-        cage.addVertex(
-          cx + fLatX * xLat * sp.halfW,
-          yBot + (yTop - yBot) * uVert,
-          cz + fLatZ * xLat * sp.halfW,
-          11,
-          0,
-          [side === 1 ? 0.62 : 0.38, 0.01]
-        )
-      );
+      // Subtle oblique sweep forward on medial side, back on lateral 5th metatarsal
+      const tLat = (uLat + 1) * 0.5;
+      const zOblique = sp.fpz + (m >= 2 ? (0.5 - tLat) * 0.008 * (m - 1) : 0);
+      const [wx, wy, wz] = sampleRoundedFootPoint(uLat, uVert, zOblique, sp.medX, sp.latX, sp.topScale, sp.instepLift);
+      fNext.push(cage.addVertex(wx, wy, wz, 11, 0, [side === 1 ? 0.62 : 0.38, 0.01]));
     }
     for (let k = 0; k < 20; k++) {
       cage.addQuad(fPrev[k], fPrev[(k + 1) % 20], fNext[(k + 1) % 20], fNext[k]);
@@ -939,22 +1001,19 @@ export function buildLegAndHeelFoot(args: {
   }
 
   let toeCount = 0;
-  let halluxPos: Vec3 = {
-    x: legXAnkle - side * 0.01,
-    y: 0.01,
-    z: 0.17 * H * footLenScale,
-  };
+  let halluxPos: Vec3 = (() => {
+    const [wx, wy, wz] = footLocalToWorld(-0.0275, -0.0685, 0.172, side, footTr);
+    return { x: wx, y: wy, z: wz };
+  })();
 
   if (!articulatedToes) {
-    // Simplified rounded forefoot cap for low-poly mode (keeps heel + forefoot ground contact)
+    // Simplified obliquely rounded forefoot cap for npc-low (preserves heel + ball ground contact)
     const tipRings = [
-      { zFwd: 0.098 * H * footLenScale, halfW: 0.042 * sH * footHalfWScale, topH: 0.015 * H },
-      { zFwd: 0.114 * H * footLenScale, halfW: 0.030 * sH * footHalfWScale, topH: 0.010 * H },
+      { fpz: 0.122, medX: -0.036, latX: 0.040, topScale: 0.90 },
+      { fpz: 0.148, medX: -0.028, latX: 0.026, topScale: 0.72 },
     ];
     for (const tr of tipRings) {
       const fNext: number[] = [];
-      const cx = legXAnkle + fDirX * tr.zFwd;
-      const cz = -0.006 + fDirZ * tr.zFwd;
       for (let k = 0; k < 20; k++) {
         let uLat = 0;
         let uVert = 0;
@@ -971,17 +1030,11 @@ export function buildLegAndHeelFoot(args: {
           uLat = -1.0;
           uVert = (k - 16) / 4;
         }
-        const xLat = dirSign * uLat;
-        const yTop = tr.topH * (0.76 + 0.24 * (1 - xLat * xLat));
+        const tLat = (uLat + 1) * 0.5;
+        const zObl = tr.fpz + (0.5 - tLat) * 0.020;
+        const [wx, wy, wz] = sampleRoundedFootPoint(uLat, uVert, zObl, tr.medX, tr.latX, tr.topScale);
         fNext.push(
-          cage.addVertex(
-            cx + fLatX * xLat * tr.halfW,
-            yTop * uVert,
-            cz + fLatZ * xLat * tr.halfW,
-            11,
-            SUBTAG_FOOT_DIGIT,
-            [side === 1 ? 0.62 : 0.38, 0.0]
-          )
+          cage.addVertex(wx, wy, wz, 11, SUBTAG_FOOT_DIGIT, [side === 1 ? 0.62 : 0.38, 0.0])
         );
       }
       for (let k = 0; k < 20; k++) {
@@ -989,35 +1042,25 @@ export function buildLegAndHeelFoot(args: {
       }
       fPrev = fNext;
     }
-    const tipCenter = cage.addVertex(
-      legXAnkle + fDirX * (0.122 * H * footLenScale),
-      0.005 * H,
-      -0.006 + fDirZ * (0.122 * H * footLenScale),
-      11,
-      SUBTAG_FOOT_DIGIT,
-      [side === 1 ? 0.62 : 0.38, 0.0]
-    );
+    const [tcx, tcy, tcz] = footLocalToWorld(-0.008, -0.068, 0.165, side, footTr);
+    const tipCenter = cage.addVertex(tcx, tcy, tcz, 11, SUBTAG_FOOT_DIGIT, [side === 1 ? 0.62 : 0.38, 0.0]);
     for (let k = 0; k < 20; k += 2) {
       cage.addQuad(fPrev[k], fPrev[(k + 1) % 20], fPrev[(k + 2) % 20], tipCenter);
     }
-    halluxPos = {
-      x: legXAnkle - side * 0.01 + fDirX * (0.122 * H * footLenScale),
-      y: 0.008,
-      z: -0.006 + fDirZ * (0.122 * H * footLenScale),
-    };
+    halluxPos = { x: tcx, y: tcy, z: tcz };
   } else {
     const stepUpRing = (
       inLoop: number[],
       stepEdgesSet: Set<number>,
-      zFwd: number,
-      halfW: number,
-      topH: number
+      fpzBase: number,
+      medX: number,
+      latX: number,
+      obliqueSlope: number,
+      topScale: number
     ): number[] => {
       const nIn = inLoop.length;
       const nOut = nIn + stepEdgesSet.size * 2;
       const outLoop: number[] = [];
-      const cx = legXAnkle + fDirX * zFwd;
-      const cz = -0.006 + fDirZ * zFwd;
       const sideE = 4;
       const topE = (nOut - 2 * sideE) / 2;
       for (let k = 0; k < nOut; k++) {
@@ -1036,18 +1079,10 @@ export function buildLegAndHeelFoot(args: {
           uLat = -1.0;
           uVert = (k - 2 * topE - sideE) / sideE;
         }
-        const xLat = dirSign * uLat;
-        const yTop = topH * (0.76 + 0.24 * (1 - xLat * xLat));
-        outLoop.push(
-          cage.addVertex(
-            cx + fLatX * xLat * halfW,
-            yTop * uVert,
-            cz + fLatZ * xLat * halfW,
-            11,
-            0,
-            [side === 1 ? 0.62 : 0.38, 0.01]
-          )
-        );
+        const tLat = (uLat + 1) * 0.5;
+        const fpz = fpzBase + (0.5 - tLat) * obliqueSlope;
+        const [wx, wy, wz] = sampleRoundedFootPoint(uLat, uVert, fpz, medX, latX, topScale);
+        outLoop.push(cage.addVertex(wx, wy, wz, 11, 0, [side === 1 ? 0.62 : 0.38, 0.01]));
       }
       let cOut = 0;
       for (let k = 0; k < nIn; k++) {
@@ -1094,27 +1129,70 @@ export function buildLegAndHeelFoot(args: {
       return outLoop;
     };
 
-    const f28 = stepUpRing(fPrev, new Set([1, 4, 11, 14]), 0.089 * H * footLenScale, 0.047 * sH * footHalfWScale, 0.018 * H);
-    const f32 = stepUpRing(f28, new Set([5, 19]), 0.098 * H * footLenScale, 0.048 * sH * footHalfWScale, 0.016 * H);
+    // Keep f28 & f32 cleanly behind the continuous oblique metatarsal ball curve (no foldback!)
+    const f28 = stepUpRing(fPrev, new Set([1, 4, 11, 14]), 0.100, -0.0365, 0.0415, 0.015, 0.96);
+    const f32 = stepUpRing(f28, new Set([5, 19]), 0.112, -0.0378, 0.0428, 0.020, 0.94);
 
     const FG: number[][] = Array.from({ length: 15 }, () => new Array(3).fill(-1));
     for (let c = 0; c <= 14; c++) FG[c][0] = f32[c];
     FG[14][1] = f32[15];
     for (let c = 0; c <= 14; c++) FG[14 - c][2] = f32[16 + c];
     FG[0][1] = f32[31];
-    for (let c = 1; c <= 13; c++) {
-      const tV = cage.getPosition(FG[c][0]);
-      const bV = cage.getPosition(FG[c][2]);
-      FG[c][1] = cage.addVertex(
-        (tV.x + bV.x) * 0.5 + fDirX * 0.002 * sH,
-        (tV.y + bV.y) * 0.5,
-        (tV.z + bV.z) * 0.5 + fDirZ * 0.002 * sH,
-        11,
-        SUBTAG_FOOT_DIGIT,
-        [side === 1 ? 0.62 : 0.38, 0.0]
-      );
+
+    // Pure continuous oblique ball edge Z (eliminates stepped cliff between toes 3 & 4
+    // so interdigital webs transition smoothly into the metatarsal ball with zero foldback)
+    const smoothBallZ = (fpx: number): number => {
+      return 0.1292 - 0.27 * Math.max(0, fpx + 0.024);
+    };
+
+    for (let t = 0; t < 5; t++) {
+      const x0 = TOE_BASE_X_V31[t * 2];
+      const x1 = TOE_BASE_X_V31[t * 2 + 1];
+      const z0 = smoothBallZ(x0);
+      const z1 = smoothBallZ(x1);
+      const yTop0 = TOE_TOP_Y_V31[t * 2];
+      const yTop1 = TOE_TOP_Y_V31[t * 2 + 1];
+      const cs = t * 3;
+
+      for (let sub = 0; sub < 3; sub++) {
+        const u = sub * 0.5;
+        const c = cs + sub;
+        const fpx = x0 + (x1 - x0) * u;
+        const fpz = z0 + (z1 - z0) * u;
+        const archBump = sub === 1 ? 0.0012 : 0;
+        const yTop = yTop0 + (yTop1 - yTop0) * u + archBump;
+        const yBot = -0.0766;
+        const yMid = 0.5 * (yTop + yBot);
+
+        const [tx, ty, tz] = footLocalToWorld(fpx, yTop, fpz, side, footTr);
+        const [bx, by, bz] = footLocalToWorld(fpx, yBot, fpz, side, footTr);
+        cage.setPosition(FG[c][0], tx, ty, tz);
+        cage.setPosition(FG[c][2], bx, by, bz);
+
+        if (c === 0 || c === 14) {
+          const [mx, my, mz] = footLocalToWorld(
+            fpx + (c === 0 ? -0.0008 : 0.0008),
+            yMid,
+            fpz + 0.0006,
+            side,
+            footTr
+          );
+          cage.setPosition(FG[c][1], mx, my, mz);
+        } else {
+          const [mx, my, mz] = footLocalToWorld(fpx, yMid, fpz + 0.0008, side, footTr);
+          FG[c][1] = cage.addVertex(
+            mx,
+            my,
+            mz,
+            11,
+            SUBTAG_FOOT_DIGIT,
+            [side === 1 ? 0.62 : 0.38, 0.0]
+          );
+        }
+      }
     }
 
+    // Softly pillowed interdigital web saddles (eliminates razor pinch folds)
     const toeWebCols = new Set([2, 5, 8, 11]);
     for (const wc of toeWebCols) {
       for (const ce of [wc, wc + 1]) {
@@ -1122,9 +1200,9 @@ export function buildLegAndHeelFoot(args: {
         const mp = cage.getPosition(mv);
         cage.setPosition(
           mv,
-          mp.x - fDirX * 0.0028 * H,
+          mp.x + fDirX * 0.0006 * footTr.scaleZ,
           mp.y,
-          mp.z - fDirZ * 0.0028 * H
+          mp.z + fDirZ * 0.0006 * footTr.scaleZ
         );
       }
     }
@@ -1135,14 +1213,12 @@ export function buildLegAndHeelFoot(args: {
       }
     }
 
-    // Fixed medial-to-lateral toe ordering (always invariant per side)
+    // 5 articulated toes matching v31.12 TOE_SPEC (including enlarged, swept-back 5th toe)
     const toeStarts = [0, 3, 6, 9, 12];
-    const toeLens = [0.030, 0.028, 0.025, 0.021, 0.017].map((v) => v * sH * footLenScale);
-    const toeRadii = [0.0084, 0.0060, 0.0056, 0.0052, 0.0047].map((v) => v * sH * footHalfWScale);
-    const toeSpread = [-0.10, -0.025, 0.035, 0.095, 0.16];
-    const tCurlAmt = 0.04 + handFoot.toeCurl * 0.36;
+    const tCurlAmt = (handFoot.toeCurl - 0.12) * 0.28;
 
     for (let t = 0; t < 5; t++) {
+      const sSpec = TOE_SPEC_V31[t];
       const cs = toeStarts[t];
       const rawTLoop = [
         FG[cs][0],
@@ -1157,39 +1233,61 @@ export function buildLegAndHeelFoot(args: {
       const tLoop = side === 1
         ? rotateLoopFixed([...rawTLoop].reverse(), 2)
         : rotateLoopFixed(rawTLoop, 5);
-      const sp = toeSpread[t] * (0.4 + handFoot.toeSpread * 1.1) * side;
+
+      const spreadYaw = (handFoot.toeSpread - 0.35) * 0.32 * sSpec.spreadFactor;
+      const toeYaw = sSpec.yaw + spreadYaw;
+      // Exact forward direction in foot-local space (inverse of evalToeLocal rotation)
+      const dfpx = Math.sin(toeYaw) * footTr.scaleX;
+      const dfpz = Math.cos(toeYaw) * footTr.scaleZ;
+      // Exact transform into world frame (matches footLocalToWorld)
+      const wDirX = side * (Math.cos(FOOT_YAW_V31) * dfpx + Math.sin(FOOT_YAW_V31) * dfpz);
+      const wDirZ = -Math.sin(FOOT_YAW_V31) * dfpx + Math.cos(FOOT_YAW_V31) * dfpz;
+      const wDirLen = Math.hypot(wDirX, wDirZ) || 1;
+
+      const tLenWorld = sSpec.tLen * footTr.scaleZ;
+      const tRadWorld = 0.5 * (sSpec.rX * footTr.scaleX + sSpec.rY * footTr.scaleY);
+      const rLatRatio = (sSpec.rX * footTr.scaleX) / Math.max(1e-5, sSpec.rY * footTr.scaleY);
+      const pipArch = t > 0 ? 0.09 : 0.0;
+
+      const vStart = cage.vertexCount;
       const tip = extrudeOctagonalDigit(
         cage,
         tLoop,
-        [fDirX + fLatX * sp, -0.03, fDirZ + fLatZ * sp],
+        [wDirX / wDirLen, 0.0, wDirZ / wDirLen],
         [fLatX, 0, fLatZ],
-        toeLens[t],
-        toeRadii[t],
+        tLenWorld,
+        tRadWorld,
         [
-          { frac: 0.24, rD: 1.02, rL: 1.00, curl: tCurlAmt * 0.20, groundClamp: true },
-          { frac: 0.24, rD: 0.94, rL: 0.94, curl: tCurlAmt * 0.30, volarPad: true, groundClamp: true },
-          { frac: 0.22, rD: 0.86, rL: 0.88, curl: tCurlAmt * 0.22, nailFlat: true, volarPad: true, groundClamp: true },
-          { frac: 0.18, rD: 0.70, rL: 0.76, curl: 0.04, nailFlat: true, groundClamp: true },
-          { frac: 0.12, rD: 0.48, rL: 0.54, curl: 0.0, nailFlat: true, groundClamp: true },
+          { frac: 0.24, rD: 0.96, rL: 0.96 * rLatRatio, curl: -pipArch * 0.45 + tCurlAmt * 0.16, groundClamp: true },
+          { frac: 0.24, rD: 0.90, rL: 0.89 * rLatRatio, curl:  pipArch * 0.12 + tCurlAmt * 0.28, volarPad: true, groundClamp: true },
+          { frac: 0.22, rD: 0.86, rL: 0.93 * rLatRatio, curl:  pipArch * 0.35 + tCurlAmt * 0.24, nailFlat: true, volarPad: true, groundClamp: true },
+          { frac: 0.18, rD: 0.72, rL: 0.84 * rLatRatio, curl:  0.03 + tCurlAmt * 0.12, nailFlat: true, groundClamp: true },
+          { frac: 0.12, rD: 0.50, rL: 0.58 * rLatRatio, curl:  0.0, nailFlat: true, groundClamp: true },
         ],
         11,
         SUBTAG_FOOT_DIGIT,
-        1.08
+        1.04
       );
+      // Tag extruded toe rings with isolated per-toe sculpt lock (15..19) while keeping web base as foot (20)
+      for (let vi = vStart; vi < cage.vertexCount; vi++) {
+        cage.setSculptLock(vi, SCULPT_LOCK_TOE_BASE + t);
+      }
       if (t === 0) halluxPos = tip;
       toeCount++;
     }
   }
 
+  const [fcx, fcy, fcz] = footLocalToWorld(0.002, -0.048, 0.062, side, footTr);
   return {
     meta: {
       side,
       kneePos: { x: legXKnee, y: yKnee, z: 0.006 },
       anklePos: { x: legXAnkle, y: yAnkle, z: -0.008 },
-      footCenter: { x: legXAnkle, y: 0.032 * sH, z: 0.055 * H },
+      footCenter: { x: fcx, y: fcy, z: fcz },
       heelBackZ,
       halluxPos,
       archLiftCm: 1.4,
+      sdfTransform: footTr,
     },
     toeCount,
   };

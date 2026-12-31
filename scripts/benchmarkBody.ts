@@ -12,8 +12,8 @@ import {
   verifyQuadCorrespondence,
   verifyVertexCorrespondence,
   computeVertexCurvature,
-} from '../src/engine/index.ts';
-import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer.ts';
+} from '../src/engine/index';
+import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer';
 
 function createNodeImageData(width: number, height: number): ImageData {
   return {

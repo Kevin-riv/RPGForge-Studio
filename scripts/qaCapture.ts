@@ -7,8 +7,8 @@ import {
   generateProceduralBody,
   generateQuadProceduralBody,
   LodProfileId,
-} from '../src/engine/index.ts';
-import { CameraState, ProceduralViewportRenderer, RenderOptions } from '../src/engine/renderer/viewportRenderer.ts';
+} from '../src/engine/index';
+import { CameraState, ProceduralViewportRenderer, RenderOptions } from '../src/engine/renderer/viewportRenderer';
 
 interface CaptureResult {
   name: string;

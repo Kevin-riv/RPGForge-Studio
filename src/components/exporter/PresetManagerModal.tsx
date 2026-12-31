@@ -1,7 +1,6 @@
 import React from 'react';
 import { RPGPreset, RPG_PRESETS } from '../../data/presets';
-import { RPGForgeState } from '../../types/rpg';
-import { X, Layers, Check, Sparkles } from 'lucide-react';
+import { X, Layers, Sparkles } from 'lucide-react';
 
 interface PresetManagerModalProps {
   onClose: () => void;

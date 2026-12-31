@@ -2,7 +2,7 @@ import {
   generateProceduralTorso,
   TORSO_RESOLUTION_PRESETS,
   validateMesh,
-} from '../src/engine/index.ts';
+} from '../src/engine/index';
 
 interface BenchmarkCase {
   name: string;

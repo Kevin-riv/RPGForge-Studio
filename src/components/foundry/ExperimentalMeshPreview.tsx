@@ -480,21 +480,45 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
     return () => window.clearTimeout(timer);
   }, [skinParams, rendererBackend]);
 
+  const getAppearanceSig = (
+    charId: string,
+    app: NonNullable<ExperimentalMeshPreviewProps['activeCharacter']>['appearance']
+  ) =>
+    JSON.stringify({
+      charId,
+      bodyPresetId: app.bodyPresetId,
+      engineVersion: app.engineVersion,
+      quadLod: app.quadLod,
+      v21Enabled: app.v21Enabled,
+      armAbductionDeg: app.armAbductionDeg,
+      wardrobeConfig: app.wardrobeConfig,
+      skinParams: app.skinParams,
+    });
+
   const handleSkinParamsChange = (patch: Partial<SkinPbrParams>) => {
     setColorMode('skin');
     updateSkinParams(patch);
-    onUpdateAppearance?.({ skinParams: { ...skinParams, ...patch } });
+    if (activeCharacter && onUpdateAppearance) {
+      const nextSkin = { ...skinParams, ...patch };
+      lastSyncedAppearanceSigRef.current = getAppearanceSig(activeCharacter.id, {
+        ...activeCharacter.appearance,
+        skinParams: nextSkin,
+      });
+      onUpdateAppearance({ skinParams: nextSkin });
+    }
     if (patch.colorHex) {
       setParams((prev) => ({ ...prev, skinToneHex: patch.colorHex! }));
     }
   };
 
-  // Sync Foundry geometry, skin, and modular wardrobe whenever the active Project character switches
-  const lastLinkedCharIdRef = useRef<string | null>(null);
+  // Sync Foundry geometry, skin, and modular wardrobe whenever active character OR external appearance (Undo/Redo/Reset/Preset) changes
+  const lastSyncedAppearanceSigRef = useRef<string | null>(null);
+  const skipInitialPersistRef = useRef<boolean>(true);
   useEffect(() => {
     if (!activeCharacter) return;
-    if (lastLinkedCharIdRef.current === activeCharacter.id) return;
-    lastLinkedCharIdRef.current = activeCharacter.id;
+    const incomingSig = getAppearanceSig(activeCharacter.id, activeCharacter.appearance);
+    if (lastSyncedAppearanceSigRef.current === incomingSig) return;
+    lastSyncedAppearanceSigRef.current = incomingSig;
 
     const app = activeCharacter.appearance;
     const spec = BODY_PRESETS[app.bodyPresetId] ?? BODY_PRESETS['masculine-average'];
@@ -520,20 +544,36 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
     setQuadControls(nextQuad);
     setWardrobeConfig(app.wardrobeConfig);
     updateSkinParams(app.skinParams);
-    suppressPersistRef.current = true;
     setSyncNotice(`Loaded ${activeCharacter.name} (${activeCharacter.rpgState.characterClass.name})`);
   }, [activeCharacter, updateSkinParams]);
 
+  const appearanceSyncTargetRef = useRef({ activeCharacter, onUpdateAppearance });
+  appearanceSyncTargetRef.current = { activeCharacter, onUpdateAppearance };
+
   // Persist user edits to wardrobe, LOD, engine version, v21 sculpt & pose back into RPGForgeProject
-  const suppressPersistRef = useRef<boolean>(true);
   useEffect(() => {
-    if (!activeCharacter || !onUpdateAppearance) return;
-    if (suppressPersistRef.current) {
-      suppressPersistRef.current = false;
+    const { activeCharacter: currChar, onUpdateAppearance: persistAppearance } =
+      appearanceSyncTargetRef.current;
+    if (!currChar || !persistAppearance) return;
+    if (skipInitialPersistRef.current) {
+      skipInitialPersistRef.current = false;
       return;
     }
+    const candidateSig = getAppearanceSig(currChar.id, {
+      ...currChar.appearance,
+      engineVersion,
+      quadLod,
+      wardrobeConfig,
+      v21Enabled: quadControls.v21Sculpt.enabled,
+      armAbductionDeg: quadControls.armAbductionDeg,
+    });
+    if (candidateSig === lastSyncedAppearanceSigRef.current) return;
+
     const timer = window.setTimeout(() => {
-      onUpdateAppearance({
+      const latest = appearanceSyncTargetRef.current;
+      if (!latest.activeCharacter || !latest.onUpdateAppearance) return;
+      lastSyncedAppearanceSigRef.current = candidateSig;
+      latest.onUpdateAppearance({
         engineVersion,
         quadLod,
         wardrobeConfig,
@@ -542,7 +582,6 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
       });
     }, 180);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     engineVersion,
     quadLod,
@@ -647,9 +686,22 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
       lodProfile: quadLod === 'sculpting-preview' ? 'hero-high' : quadLod,
       detailScale: params.detailScale,
     });
-    setQuadControls(createDefaultQuadAnatomyControls(spec.sex));
+    const nextQuad = createDefaultQuadAnatomyControls(spec.sex);
+    setQuadControls(nextQuad);
     setSyncNotice(null);
-    onUpdateAppearance?.({ bodyPresetId: presetId });
+    if (activeCharacter && onUpdateAppearance) {
+      lastSyncedAppearanceSigRef.current = getAppearanceSig(activeCharacter.id, {
+        ...activeCharacter.appearance,
+        bodyPresetId: presetId,
+        v21Enabled: nextQuad.v21Sculpt.enabled,
+        armAbductionDeg: nextQuad.armAbductionDeg,
+      });
+      onUpdateAppearance({
+        bodyPresetId: presetId,
+        v21Enabled: nextQuad.v21Sculpt.enabled,
+        armAbductionDeg: nextQuad.armAbductionDeg,
+      });
+    }
   };
 
   const syncFromProjectOrFoundry = () => {
@@ -701,13 +753,27 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
 
   const resetAllParams = () => {
     const nextDef = createCharacterDefinitionFromPreset(params.presetId);
+    const nextQuad = createDefaultQuadAnatomyControls(BODY_PRESETS[params.presetId].sex);
     setDefinition(nextDef);
     setParams({
       ...BODY_PRESETS[params.presetId].params,
       lodProfile: quadLod === 'sculpting-preview' ? 'hero-high' : quadLod,
     });
-    setQuadControls(createDefaultQuadAnatomyControls(BODY_PRESETS[params.presetId].sex));
+    setQuadControls(nextQuad);
     setSyncNotice(null);
+    if (activeCharacter && onUpdateAppearance) {
+      lastSyncedAppearanceSigRef.current = getAppearanceSig(activeCharacter.id, {
+        ...activeCharacter.appearance,
+        bodyPresetId: params.presetId,
+        v21Enabled: nextQuad.v21Sculpt.enabled,
+        armAbductionDeg: nextQuad.armAbductionDeg,
+      });
+      onUpdateAppearance({
+        bodyPresetId: params.presetId,
+        v21Enabled: nextQuad.v21Sculpt.enabled,
+        armAbductionDeg: nextQuad.armAbductionDeg,
+      });
+    }
   };
 
   const updateNumericParam = (key: keyof FullBodyParams, value: number) => {
@@ -2407,6 +2473,14 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
                   ...prev,
                   skinToneHex: DEFAULT_SKIN_PBR_PARAMS.colorHex,
                 }));
+                if (activeCharacter && onUpdateAppearance) {
+                  const resetSkin = { ...DEFAULT_SKIN_PBR_PARAMS };
+                  lastSyncedAppearanceSigRef.current = getAppearanceSig(activeCharacter.id, {
+                    ...activeCharacter.appearance,
+                    skinParams: resetSkin,
+                  });
+                  onUpdateAppearance({ skinParams: resetSkin });
+                }
               }}
               onOpenSkinStudioTab={onOpenSkinStudioTab}
             />

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Item, ItemRarity } from '../../types/rpg';
-import { Coins, Sparkles, AlertCircle } from 'lucide-react';
+import { Coins, Sparkles } from 'lucide-react';
 
 interface ItemTooltipProps {
   item: Item;

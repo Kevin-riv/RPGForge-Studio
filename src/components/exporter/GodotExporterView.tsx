@@ -21,20 +21,26 @@ interface GodotExporterViewProps {
   onImportState: (imported: RPGForgeState | RPGForgeProject) => void;
 }
 
+type ExportFileKey =
+  | 'CharacterStats.gd'
+  | 'CharacterData.tres'
+  | 'SkillTreeManager.gd'
+  | 'InventoryManager.gd'
+  | 'RPGForgeState.json'
+  | 'RPGForgeProject.json';
+
 export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
   state,
   project,
   onImportState,
 }) => {
-  const [activeFile, setActiveFile] = useState<
-    'CharacterStats.gd' | 'CharacterData.tres' | 'SkillTreeManager.gd' | 'InventoryManager.gd' | 'RPGForgeState.json' | 'RPGForgeProject.json'
-  >('CharacterStats.gd');
+  const [activeFile, setActiveFile] = useState<ExportFileKey>('CharacterStats.gd');
   const [copied, setCopied] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const filesContent: Record<string, string> = {
+  const filesContent: Partial<Record<ExportFileKey, string>> = {
     'CharacterStats.gd': generateCharacterGDScript(state),
     'CharacterData.tres': generateGodotResourceTres(state),
     'SkillTreeManager.gd': generateSkillTreeGDScript(state.skillNodes),
@@ -43,12 +49,28 @@ export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
     ...(project ? { 'RPGForgeProject.json': JSON.stringify(project, null, 2) } : {}),
   };
 
+  const fileKeys = Object.keys(filesContent) as ExportFileKey[];
   const currentCode = filesContent[activeFile] || '';
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(currentCode);
+  const handleCopy = async () => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(currentCode);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = currentCode;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   const handleDownload = () => {
@@ -57,8 +79,10 @@ export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
     const link = document.createElement('a');
     link.href = url;
     link.download = activeFile;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleImportSubmit = () => {
@@ -122,10 +146,10 @@ export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
         {/* File Tabs */}
         <div className="bg-[#141619] border-b border-[#323840] px-4 flex items-center justify-between overflow-x-auto">
           <div className="flex items-center gap-1 py-2">
-            {Object.keys(filesContent).map((fileName) => (
+            {fileKeys.map((fileName) => (
               <button
                 key={fileName}
-                onClick={() => setActiveFile(fileName as any)}
+                onClick={() => setActiveFile(fileName)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium whitespace-nowrap transition ${
                   activeFile === fileName
                     ? 'bg-[#1d2126] text-[#B29670] border border-[#B29670]/60 shadow-sm'
@@ -195,13 +219,13 @@ export const GodotExporterView: React.FC<GodotExporterViewProps> = ({
 
       {/* JSON Import Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
           <div className="w-full max-w-lg panel-gradient border border-[#323840] rounded-2xl shadow-2xl p-6 space-y-4">
             <h3 className="text-base font-bold text-[#E0DED9] font-serif">
               Import RPGForge Configuration
             </h3>
             <p className="text-xs text-[#969BA1] font-mono">
-              Paste a previously exported RPGForgeState JSON string to restore all character stats, skill trees, and items:
+              Paste a previously exported RPGForgeProject (.rpgforge.json) or single-character RPGForgeState JSON string to restore characters, skills, appearance, and items:
             </p>
 
             <textarea

@@ -11,6 +11,10 @@ import {
 
 export interface HeadRingSpec {
   y: number;
+  /** Optional lateral Y offset at |sin(ang)|=1 for sloped jawline/occiput flow (v31.12 HEAD_RING_SPEC). */
+  ySideDelta?: number;
+  /** Optional posterior Y offset at cos(ang)=-1 for natural submental-to-nape rise. */
+  yBackDelta?: number;
   rx: number;
   zf: number;
   zb: number;
@@ -111,8 +115,19 @@ export function buildNeckAndHeadRingSpecs(args: {
 
   for (let i = 0; i < headTable.length; i++) {
     const [yf, rxF, zfF, zbF, zcOff, faceType] = headTable[i];
+    // Gentle v31.12-inspired anatomical ring tilt: chin slopes smoothly up to gonial angle & occiput
+    const slopeEnv =
+      yf < 0.08
+        ? yf / 0.08
+        : yf < 0.72
+          ? Math.max(0, 1 - (yf - 0.08) / 0.64)
+          : 0;
+    const ySideDelta = fullDensity ? slopeEnv * 0.011 * sH * (faceType === 2 ? 1.25 : 0.75) : 0;
+    const yBackDelta = fullDensity ? slopeEnv * 0.016 * sH : 0;
     specs.push({
       y: yChin + headH * yf,
+      ySideDelta,
+      yBackDelta,
       rx: headW * rxF,
       zf: headD * zfF + (i === 0 ? chinProj : 0),
       zb: headD * zbF,

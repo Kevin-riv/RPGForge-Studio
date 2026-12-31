@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { RPGForgeState } from './types/rpg';
 import { RPGPreset } from './data/presets';
 import { useProjectStore } from './hooks/useProjectStore';
@@ -56,9 +56,7 @@ export function App() {
   };
 
   const handleResetToDefault = () => {
-    if (window.confirm('Reset RPGForgeProject to default heroes and library?')) {
-      resetProject();
-    }
+    resetProject();
   };
 
   const handleLoadPreset = (preset: RPGPreset) => {
@@ -121,7 +119,11 @@ export function App() {
         )}
 
         {project.activeTab === 'combat' && (
-          <CombatArena state={activeState} onUpdateState={updateActiveState} />
+          <CombatArena
+            key={activeCharacter.id}
+            state={activeState}
+            onUpdateState={updateActiveState}
+          />
         )}
 
         {project.activeTab === 'godot' && (

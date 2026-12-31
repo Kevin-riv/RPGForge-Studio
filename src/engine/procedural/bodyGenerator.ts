@@ -6,7 +6,6 @@ import {
   addVec3,
   bell,
   clamp,
-  crossVec3,
   dotVec3,
   hermiteTable,
   hexToLinearRgb,
@@ -97,7 +96,6 @@ export function generateProceduralBody(
     params.anatomicalRefinement ?? 1.0
   );
 
-  const heightRatio = prop.totalHeight / 1.76;
   const ankleHeight = prop.ankleHeight;
   const headHeight = prop.headHeight;
   const yFloor = prop.yFloor;

@@ -16,6 +16,8 @@ export interface QuadTopologyAudit {
   connectedComponentCount: number;
   eulerCharacteristic: number; // Calculated over active vertices ONLY: V_active - E + F
   signedVolume: number;
+  volumeLitres: number;
+  n3MinusN5: number; // Gauss–Bonnet balance (8 on pure-quad genus-0 with only 3/4/5 valence poles)
   isWatertight: boolean;
   isManifold: boolean;
   isConsistentlyOriented: boolean;
@@ -71,6 +73,7 @@ export function removeUnusedVertices(quadMesh: QuadMeshData): UnusedVertexRemova
   const colors = new Float32Array(newCount * 3);
   const regionIds = new Uint8Array(newCount);
   const subTags = new Uint8Array(newCount);
+  const sculptLockIds = quadMesh.sculptLockIds ? new Uint8Array(newCount) : undefined;
 
   for (let oldIdx = 0; oldIdx < vCount; oldIdx++) {
     const nIdx = oldToNew[oldIdx];
@@ -85,6 +88,9 @@ export function removeUnusedVertices(quadMesh: QuadMeshData): UnusedVertexRemova
     colors[nIdx * 3 + 2] = quadMesh.colors[oldIdx * 3 + 2];
     regionIds[nIdx] = quadMesh.regionIds[oldIdx];
     subTags[nIdx] = quadMesh.subTags[oldIdx];
+    if (sculptLockIds && quadMesh.sculptLockIds) {
+      sculptLockIds[nIdx] = quadMesh.sculptLockIds[oldIdx];
+    }
   }
 
   const quads = new Uint32Array(quadMesh.quads.length);
@@ -110,6 +116,7 @@ export function removeUnusedVertices(quadMesh: QuadMeshData): UnusedVertexRemova
       colors,
       regionIds,
       subTags,
+      sculptLockIds,
       quads,
       highlightLoops,
       partName: quadMesh.partName,
@@ -438,9 +445,20 @@ export function auditQuadTopology(quadMesh: QuadMeshData): QuadTopologyAudit {
     }
   }
 
+  let n3Count = 0;
+  let n5Count = 0;
+  for (let i = 0; i < totalVertices; i++) {
+    if (!used[i]) continue;
+    const deg = adj[i].length;
+    if (deg === 3) n3Count++;
+    else if (deg === 5) n5Count++;
+  }
+  const n3MinusN5 = n3Count - n5Count;
+
   const uniqueEdgeCount = edgeStats.size;
   const eulerCharacteristic = activeVertices - uniqueEdgeCount + quadCount;
   const signedVolume = signedVolume6 / 6;
+  const volumeLitres = Math.abs(signedVolume) * 1000;
   const symmetryErrorMm = Number.isFinite(minX) && Number.isFinite(maxX)
     ? Math.abs(maxX + minX) * 1000
     : 0;
@@ -480,6 +498,8 @@ export function auditQuadTopology(quadMesh: QuadMeshData): QuadTopologyAudit {
     connectedComponentCount,
     eulerCharacteristic,
     signedVolume,
+    volumeLitres,
+    n3MinusN5,
     isWatertight,
     isManifold,
     isConsistentlyOriented: inconsistentOrientationEdgeCount === 0,

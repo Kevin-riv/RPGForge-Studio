@@ -15,6 +15,18 @@ import {
 } from '../src/services/projectStore';
 import { DEFAULT_WARDROBE_CONFIG } from '../src/engine/procedural/wardrobe/clothingGenerator';
 import { PROJECT_SCHEMA_VERSION } from '../src/types/project';
+import {
+  generateCharacterGDScript,
+  generateGodotResourceTres,
+  generateInventoryGDScript,
+  generateSkillTreeGDScript,
+} from '../src/services/godotExporter';
+import {
+  executeEnemyTurn,
+  executePlayerAttack,
+  initializeCombat,
+} from '../src/services/combatEngine';
+import { DEFAULT_ENEMIES } from '../src/data/defaultEnemies';
 
 describe('Project Store (Update 4 v0.65)', () => {
   it('createDefaultProject seeds two contrasting characters with linked appearance and skin presets', () => {
@@ -75,14 +87,14 @@ describe('Project Store (Update 4 v0.65)', () => {
     paladin.rpgState.equipment.chest = {
       id: 'chest_1',
       name: 'Dragonscale Plate',
+      type: 'armor',
       slot: 'chest',
       rarity: 'epic',
-      levelReq: 5,
+      levelRequirement: 5,
       value: 500,
-      weight: 12,
       icon: 'shield',
       description: 'Heavy scale armor.',
-      bonuses: { defense: 18 },
+      stats: { physicalDefense: 18 },
     };
     const paladinWardrobe = matchWardrobeToRpgState(paladin.rpgState, DEFAULT_WARDROBE_CONFIG);
     assert.equal(paladinWardrobe.top, 'plate-cuirass');
@@ -91,14 +103,14 @@ describe('Project Store (Update 4 v0.65)', () => {
     mage.rpgState.equipment.chest = {
       id: 'chest_2',
       name: 'Starlight Robe',
+      type: 'armor',
       slot: 'chest',
       rarity: 'rare',
-      levelReq: 3,
+      levelRequirement: 3,
       value: 250,
-      weight: 2,
       icon: 'sparkles',
       description: 'Woven cloth robe.',
-      bonuses: { maxMana: 40 },
+      stats: { maxMp: 40 },
     };
     const mageWardrobe = matchWardrobeToRpgState(mage.rpgState, DEFAULT_WARDROBE_CONFIG);
     assert.equal(mageWardrobe.top, 'arcane-robe');
@@ -107,14 +119,14 @@ describe('Project Store (Update 4 v0.65)', () => {
     rogue.rpgState.equipment.chest = {
       id: 'chest_3',
       name: 'Shadow Leather Vest',
+      type: 'armor',
       slot: 'chest',
       rarity: 'uncommon',
-      levelReq: 2,
+      levelRequirement: 2,
       value: 120,
-      weight: 4,
       icon: 'feather',
       description: 'Supple dark leather.',
-      bonuses: { critChance: 4 },
+      stats: { critChance: 4 },
     };
     const rogueWardrobe = matchWardrobeToRpgState(rogue.rpgState, DEFAULT_WARDROBE_CONFIG);
     assert.equal(rogueWardrobe.top, 'ranger-vest');
@@ -173,5 +185,57 @@ describe('Project Store (Update 4 v0.65)', () => {
     assert.equal(redoProjectHistory(branched, v4), null);
     // Undo when empty returns null
     assert.equal(undoProjectHistory(createHistoryState(2), v4), null);
+  });
+
+  it('godotExporter escapes quotes/newlines, emits curve logic, and validates skill prerequisites', () => {
+    const project = createDefaultProject();
+    const rec = getActiveCharacter(project);
+    const moddedState = {
+      ...rec.rpgState,
+      characterName: 'Ser "Quotes" \\ Line\nBreak',
+      progression: { ...rec.rpgState.progression, curve: 'exponential' as const },
+      inventory: [
+        {
+          id: 'item_q',
+          name: 'Blade of "Oaths"',
+          description: 'Desc',
+          icon: 'sword',
+          type: 'weapon' as const,
+          rarity: 'rare' as const,
+          value: 42,
+          levelRequirement: 1,
+          stats: { physicalAttack: 5 },
+        },
+      ],
+    };
+
+    const gd = generateCharacterGDScript(moddedState);
+    const tres = generateGodotResourceTres(moddedState);
+    const skillGd = generateSkillTreeGDScript(moddedState.skillNodes);
+    const invGd = generateInventoryGDScript(moddedState.inventory);
+
+    assert.ok(gd.includes('character_name: String = "Ser \\"Quotes\\" \\\\ Line\\nBreak"'));
+    assert.ok(gd.includes('func calculate_xp_required(target_level: int) -> int:'));
+    assert.ok(gd.includes('"exponential":'));
+    assert.ok(tres.includes('character_name = "Ser \\"Quotes\\" \\\\ Line\\nBreak"'));
+    assert.ok(skillGd.includes('var skill_definitions: Dictionary = {'));
+    assert.ok(skillGd.includes('"prereqs": ['));
+    assert.ok(invGd.includes('"name": "Blade of \\"Oaths\\""'));
+  });
+
+  it('combatEngine initializeCombat, executePlayerAttack, and executeEnemyTurn keep finite bounded HP/MP', () => {
+    const rec = createCharacterRecord('Arena Hero', 'warrior');
+    const enemy = DEFAULT_ENEMIES[0];
+    const start = initializeCombat(rec.rpgState, enemy);
+    assert.equal(start.result, 'ongoing');
+    assert.ok(start.playerHp > 0 && Number.isFinite(start.playerHp));
+
+    const { nextState: afterAtk } = executePlayerAttack(start, rec.rpgState);
+    assert.ok(afterAtk.selectedEnemy);
+    assert.ok(afterAtk.selectedEnemy.currentHp >= 0);
+
+    const { nextState: afterEnemy } = executeEnemyTurn(afterAtk, rec.rpgState);
+    assert.ok(afterEnemy.playerHp >= 0 && Number.isFinite(afterEnemy.playerHp));
+    assert.ok(afterEnemy.playerMp >= 0 && Number.isFinite(afterEnemy.playerMp));
   });
 });

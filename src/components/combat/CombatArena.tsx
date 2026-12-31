@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   CombatState,
@@ -45,6 +45,42 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
   const [showSkillDropdown, setShowSkillDropdown] = useState(false);
   const [showItemDropdown, setShowItemDropdown] = useState(false);
 
+  const enemyTimerRef = useRef<number | null>(null);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const actionMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (enemyTimerRef.current !== null) {
+        window.clearTimeout(enemyTimerRef.current);
+        enemyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showSkillDropdown && !showItemDropdown) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
+        setShowSkillDropdown(false);
+        setShowItemDropdown(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSkillDropdown(false);
+        setShowItemDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showSkillDropdown, showItemDropdown]);
+
   const { derivedStats } = calculateTotalStats(
     state.attributes,
     state.equipment,
@@ -57,16 +93,28 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
 
   const consumableItems = state.inventory.filter((i) => i.type === 'consumable');
 
+  const clearPendingEnemyTurn = () => {
+    if (enemyTimerRef.current !== null) {
+      window.clearTimeout(enemyTimerRef.current);
+      enemyTimerRef.current = null;
+    }
+    setIsEnemyThinking(false);
+  };
+
   const startNewEncounter = (enemy: Enemy) => {
-    setCombatState(initializeCombat(state, enemy));
+    clearPendingEnemyTurn();
+    setShowSkillDropdown(false);
+    setShowItemDropdown(false);
+    setCombatState(initializeCombat(latestStateRef.current, enemy));
   };
 
   const processEnemyResponse = (currentCombat: CombatState) => {
     if (currentCombat.result !== 'ongoing' || !currentCombat.selectedEnemy) return;
-
+    clearPendingEnemyTurn();
     setIsEnemyThinking(true);
-    setTimeout(() => {
-      const { nextState } = executeEnemyTurn(currentCombat, state);
+    enemyTimerRef.current = window.setTimeout(() => {
+      enemyTimerRef.current = null;
+      const { nextState } = executeEnemyTurn(currentCombat, latestStateRef.current);
       setCombatState(nextState);
       setIsEnemyThinking(false);
     }, 600);
@@ -78,8 +126,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     const { nextState, isVictory } = executePlayerAttack(combatState, state);
     setCombatState(nextState);
 
-    if (isVictory) {
-      handleVictoryReward(combatState.selectedEnemy!);
+    if (isVictory && nextState.selectedEnemy) {
+      handleVictoryReward(nextState.selectedEnemy);
     } else {
       processEnemyResponse(nextState);
     }
@@ -95,8 +143,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
     }
 
     setCombatState(nextState);
-    if (isVictory) {
-      handleVictoryReward(combatState.selectedEnemy!);
+    if (isVictory && nextState.selectedEnemy) {
+      handleVictoryReward(nextState.selectedEnemy);
     } else {
       processEnemyResponse(nextState);
     }
@@ -189,15 +237,12 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
       let { level, experience, experienceToNext, attributePoints, skillPoints, curve } =
         prev.progression;
       let totalXp = experience + enemy.experienceReward;
-      let leveledUp = false;
-
       while (totalXp >= experienceToNext) {
         totalXp -= experienceToNext;
         level += 1;
         attributePoints += 5;
         skillPoints += 1;
         experienceToNext = calculateXpRequired(level, curve);
-        leveledUp = true;
       }
 
       return {
@@ -275,6 +320,8 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
               ? '🗡️'
               : state.characterClass.id === 'paladin'
               ? '🛡️'
+              : state.characterClass.id === 'necro'
+              ? '💀'
               : '🏹'
           }
           level={state.progression.level}
@@ -332,7 +379,7 @@ export const CombatArena: React.FC<CombatArenaProps> = ({
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div ref={actionMenuRef} className="flex flex-wrap items-center gap-2">
             {/* Basic Strike */}
             <button
               onClick={handlePlayerAttack}

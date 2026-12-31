@@ -109,6 +109,17 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
               )
             )}
           </div>
+
+          <select
+            aria-label="Sort inventory"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'rarity' | 'value' | 'name')}
+            className="bg-[#0d0e11] text-[11px] font-mono text-[#E0DED9] px-2 py-1 rounded-md border border-[#323840] focus:outline-none focus:border-[#B29670] cursor-pointer"
+          >
+            <option value="rarity">Sort: Rarity</option>
+            <option value="value">Sort: Value</option>
+            <option value="name">Sort: Name</option>
+          </select>
         </div>
 
         {/* Item Grid */}
@@ -128,7 +139,13 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
                   key={item.id}
                   onMouseEnter={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
-                    setHoveredItem({ item, x: rect.left - 280, y: rect.top });
+                    const preferLeft = rect.left - 280;
+                    const clampedX =
+                      preferLeft >= 12
+                        ? preferLeft
+                        : Math.min(rect.right + 12, window.innerWidth - 292);
+                    const clampedY = Math.max(12, Math.min(rect.top, window.innerHeight - 260));
+                    setHoveredItem({ item, x: clampedX, y: clampedY });
                   }}
                   onMouseLeave={() => setHoveredItem(null)}
                   className={`p-3 rounded-xl bg-[#141619] border-2 ${getRarityBorderColor(

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { EquipmentSlot, Item, ItemRarity, ItemType } from '../../types/rpg';
-import { getRarityBorderColor, getRarityBgBadge } from '../inventory/ItemTooltip';
-import { X, Hammer, Sparkles, Plus, Trash2, Check } from 'lucide-react';
+import { X, Hammer, Trash2 } from 'lucide-react';
 
 interface ItemForgeModalProps {
   onClose: () => void;

@@ -735,12 +735,14 @@ export class ThreeProceduralViewport {
           roughness: isClay ? 0.65 : piece.roughness,
           metalness: isClay ? 0.02 : piece.metalness,
           clearcoat: isClay ? 0.0 : (piece.clearcoat ?? 0),
-          clearcoatRoughness: 0.35,
+          clearcoatRoughness: 0.32,
           sheen: isClay ? 0.0 : (piece.sheen ?? 0),
-          sheenRoughness: 0.72,
+          sheenRoughness: piece.slot === 'hair' ? 0.56 : 0.72,
           sheenColor: new THREE.Color(
             !isClay && piece.sheenColorHex ? piece.sheenColorHex : '#d4b68c'
           ),
+          anisotropy: isClay ? 0.0 : (piece.anisotropy ?? 0),
+          specularIntensity: piece.slot === 'hair' && !isClay ? 0.72 : 1.0,
           clippingPlanes: activeClip,
           clipShadows: true,
           side: THREE.DoubleSide,

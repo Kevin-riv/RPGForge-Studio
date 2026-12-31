@@ -18,6 +18,8 @@ export interface QuadMeshData {
   regionIds: Uint8Array;
   /** Optional fine-grained semantic vertex tag (e.g. breast ring, ear ring, seam loop). */
   subTags: Uint8Array;
+  /** Optional fine-grained SDF lock region ID for REG_RANK subdivision inheritance (preserves regionIds 0..11). */
+  sculptLockIds?: Uint8Array;
   /** Packed quadrilateral vertex indices (4 indices per CCW outward quad). */
   quads: Uint32Array;
   /** Optional named closed vertex loops for diagnostic overlays & rigging guides. */
@@ -36,6 +38,8 @@ export class QuadControlCage {
   readonly colors: number[] = [];
   readonly regionIds: number[] = [];
   readonly subTags: number[] = [];
+  readonly sculptLockIds: number[] = [];
+  private hasExplicitSculptLocks = false;
   readonly quads: number[] = [];
   readonly highlightLoops: Array<{ id: string; colorHex: string; vertices: number[] }> = [];
   private readonly defaultColor: [number, number, number];
@@ -74,7 +78,15 @@ export class QuadControlCage {
     this.colors.push(color[0], color[1], color[2]);
     this.regionIds.push(regionId);
     this.subTags.push(subTag);
+    this.sculptLockIds.push(0);
     return idx;
+  }
+
+  setSculptLock(index: number, lockId: number): void {
+    if (index >= 0 && index < this.sculptLockIds.length) {
+      this.sculptLockIds[index] = lockId;
+      if (lockId !== 0) this.hasExplicitSculptLocks = true;
+    }
   }
 
   addVec(
@@ -118,6 +130,7 @@ export class QuadControlCage {
       colors: Float32Array.from(this.colors),
       regionIds: Uint8Array.from(this.regionIds),
       subTags: Uint8Array.from(this.subTags),
+      sculptLockIds: this.hasExplicitSculptLocks ? Uint8Array.from(this.sculptLockIds) : undefined,
       quads: Uint32Array.from(this.quads),
       highlightLoops: this.highlightLoops.map((l) => ({
         id: l.id,

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { SkillBranch, SkillNode, RPGForgeState } from '../../types/rpg';
 import { SkillDetailModal } from './SkillDetailModal';
 import {
@@ -22,6 +22,13 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
   const [selectedBranch, setSelectedBranch] = useState<SkillBranch | 'all'>('all');
   const [inspectingSkillId, setInspectingSkillId] = useState<string | null>(null);
   const [zoomLevel, setZoomLevel] = useState(1);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  useEffect(() => {
+    if (!confirmingReset) return;
+    const timer = window.setTimeout(() => setConfirmingReset(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmingReset]);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -118,24 +125,23 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
   };
 
   const handleResetSkillTree = () => {
-    if (window.confirm('Reset all allocated skill points and refund unspent points?')) {
-      onUpdateState((prev) => {
-        let refunded = 0;
-        const nextSkills = prev.skillNodes.map((node) => {
-          refunded += node.currentRank;
-          return { ...node, currentRank: 0 };
-        });
-
-        return {
-          ...prev,
-          skillNodes: nextSkills,
-          progression: {
-            ...prev.progression,
-            skillPoints: prev.progression.skillPoints + refunded,
-          },
-        };
+    setConfirmingReset(false);
+    onUpdateState((prev) => {
+      let refunded = 0;
+      const nextSkills = prev.skillNodes.map((node) => {
+        refunded += node.currentRank;
+        return { ...node, currentRank: 0 };
       });
-    }
+
+      return {
+        ...prev,
+        skillNodes: nextSkills,
+        progression: {
+          ...prev.progression,
+          skillPoints: prev.progression.skillPoints + refunded,
+        },
+      };
+    });
   };
 
   const displayedSkills = state.skillNodes.filter(
@@ -215,14 +221,27 @@ export const SkillTreeView: React.FC<SkillTreeViewProps> = ({
             </button>
           </div>
 
-          <button
-            onClick={handleResetSkillTree}
-            className="flex items-center gap-1.5 text-xs text-[#969BA1] hover:text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292d] px-3 py-1.5 rounded-lg border border-[#323840] transition"
-            title="Refund all invested skill points"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Reset Tree</span>
-          </button>
+          {confirmingReset ? (
+            <button
+              type="button"
+              onClick={handleResetSkillTree}
+              className="flex items-center gap-1.5 text-xs font-semibold text-rose-200 bg-rose-900/60 hover:bg-rose-800/80 px-3 py-1.5 rounded-lg border border-rose-500/60 transition cursor-pointer"
+              title="Click again to refund all invested skill points"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Confirm Reset?</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingReset(true)}
+              className="flex items-center gap-1.5 text-xs text-[#969BA1] hover:text-[#E0DED9] bg-[#1d2126] hover:bg-[#26292d] px-3 py-1.5 rounded-lg border border-[#323840] transition cursor-pointer"
+              title="Refund all invested skill points"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Reset Tree</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -591,7 +591,6 @@ export function assembleCharacterWardrobe(
   const wrL = byId.get('wrist_L') ?? [0.44, 0.90, 0.02];
   const wrR = byId.get('wrist_R') ?? [-0.44, 0.90, 0.02];
   const hipL = byId.get('hip_L') ?? [0.09, 0.86, 0];
-  const hipR = byId.get('hip_R') ?? [-0.09, 0.86, 0];
   const kneeL = byId.get('knee_L') ?? [0.10, 0.48, 0];
   const kneeR = byId.get('knee_R') ?? [-0.10, 0.48, 0];
   const ankleL = byId.get('ankle_L') ?? [0.11, 0.10, 0];

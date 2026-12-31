@@ -180,6 +180,7 @@ export const FoundryView: React.FC<FoundryViewProps> = ({
         <SkinStudioView
           embedded
           activeCharacterName={activeCharacter?.name}
+          initialSkinParams={activeCharacter?.appearance.skinParams}
           skinPresets={skinPresets}
           onSaveSkinPreset={onSaveSkinPreset}
           onSkinChanged={(skinParams) => onUpdateAppearance?.({ skinParams })}

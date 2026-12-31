@@ -1,4 +1,4 @@
-import { Attributes, DerivedStats, EquippedGear, Item, Progression, ProgressionCurve, SkillNode } from '../types/rpg';
+import { Attributes, DerivedStats, EquippedGear, Item, ProgressionCurve, SkillNode } from '../types/rpg';
 
 /**
  * Calculates XP required to reach the next level based on curve formula

@@ -3,8 +3,20 @@ import { QuadMeshData } from '../../geometry/quadMesh';
 import { FullBodyParams } from '../presets';
 import {
   QuadAnatomyControls,
+  SCULPT_LOCK_ARM,
+  SCULPT_LOCK_DIGIT_BASE,
+  SCULPT_LOCK_EYE,
+  SCULPT_LOCK_FOOT,
+  SCULPT_LOCK_FULL,
+  SCULPT_LOCK_HAND,
+  SCULPT_LOCK_HEAD,
+  SCULPT_LOCK_LEG,
+  SCULPT_LOCK_TOE_BASE,
   SUBTAG_EAR_CONCHA,
   SUBTAG_EAR_LOOP0,
+  SUBTAG_EYE_SCLERA,
+  SUBTAG_FOOT_DIGIT,
+  SUBTAG_HAND_DIGIT,
   SUBTAG_NOSE,
 } from './params';
 
@@ -28,10 +40,11 @@ import {
  */
 
 export interface V21SculptUniforms {
-  waist: number; // 0.50 .. 1.50 (v21 default 1.00)
-  chest: number; // 0.72 .. 1.30 (v21 default 1.00)
-  sag: number; // 0.00 .. 0.65 (v21 default 0.24)
-  glute: number; // 0.75 .. 1.28 (v21 default 1.00)
+  waist: number; // 0.50 .. 1.50 (default 1.00)
+  hip: number; // 0.80 .. 1.30 (default 1.00)
+  chest: number; // 0.72 .. 1.30 (default 1.00)
+  sag: number; // 0.00 .. 0.65 (default 0.24)
+  glute: number; // 0.75 .. 1.28 (default 1.00)
   /** Differential facial morphs centered at neutral female = exact v21. */
   jawScale: number;
   chinZ: number;
@@ -93,6 +106,8 @@ export interface V21ProjectionResult {
   projectedVertexCount: number;
   /** Mean & max residual SDF error (metres) on projected head/torso vertices. */
   meanResidualError: number;
+  /** Maximum bilateral X-symmetry error (mm) after mirror enforcement. */
+  maxSymErrMm: number;
 }
 
 // Canonical v21 world-space landmark heights (p.y = 1.155 + y_local)
@@ -212,8 +227,6 @@ function sdAsymTorsoSlice(
 
 const COS_BA = Math.cos(0.155);
 const SIN_BA = Math.sin(0.155);
-const COS_GCA = Math.cos(0.07);
-const SIN_GCA = Math.sin(0.07);
 const COS_GTX = Math.cos(0.19);
 const SIN_GTX = Math.sin(0.19);
 const COS_EC = Math.cos(-0.11);
@@ -224,9 +237,9 @@ const COS_ETC = Math.cos(0.22);
 const SIN_ETC = Math.sin(0.22);
 const COS_DC = Math.cos(0.34);
 const SIN_DC = Math.sin(0.34);
-const INV_LEN_SUB = 1.0 / Math.hypot(0.92, 0.39);
-const SUB_NY = -0.92 * INV_LEN_SUB;
-const SUB_NZ = 0.39 * INV_LEN_SUB;
+const INV_LEN_SUB = 1.0 / Math.hypot(0.935, 0.355);
+const SUB_NY = -0.935 * INV_LEN_SUB;
+const SUB_NZ = 0.355 * INV_LEN_SUB;
 
 function evalSingleBreast(
   px: number,
@@ -287,15 +300,18 @@ function evalSingleGlute(
   pz: number,
   side: number,
   sag: number,
-  gluteScale: number
+  gluteScale: number,
+  hipScale: number
 ): number {
-  let gpx = px - side * 0.063;
-  let gpy = py + 0.172;
-  let gpz = pz + 0.058;
+  const hipMult = 0.9 + 0.1 * hipScale;
+  let gpx = px - side * (0.07 * hipMult);
+  let gpy = py + 0.196;
+  let gpz = pz + 0.044;
 
-  const gsa = SIN_GCA * side;
-  const rxyX = COS_GCA * gpx - gsa * gpy;
-  const rxyY = gsa * gpx + COS_GCA * gpy;
+  const gsa = Math.sin(0.04 * side);
+  const gca = Math.cos(0.04 * side);
+  const rxyX = gca * gpx - gsa * gpy;
+  const rxyY = gsa * gpx + gca * gpy;
   gpx = rxyX;
   gpy = rxyY;
 
@@ -304,45 +320,66 @@ function evalSingleGlute(
   gpy = ryzY;
   gpz = ryzZ;
 
-  const backProj = -gpz + 0.024 > 0 ? -gpz + 0.024 : 0;
-  gpy += sag * 0.3 * backProj * backProj;
+  const backProj = -gpz + 0.018 > 0 ? -gpz + 0.018 : 0;
+  gpy += sag * 0.2 * backProj * backProj;
 
-  const gUpper = smoothstepC2(-0.042, 0.06, gpy);
-  const gry = mix(0.075, 0.106, gUpper);
-  const grx = mix(0.081, 0.068, gUpper);
-  const grz = mix(0.095 * gluteScale, 0.054, smoothstepC2(-0.02, 0.03, gpz));
+  const gUpper = smoothstepC2(-0.056, 0.078, gpy);
+  const gry = mix(0.082, 0.13, gUpper);
+  const grx = mix(0.095, 0.072, gUpper) * hipMult;
+  const grz = mix(0.088 * gluteScale, 0.056, smoothstepC2(-0.02, 0.034, gpz));
 
-  return sdEllipsoid(gpx, gpy, gpz, grx, gry, grz) * 0.8;
+  const dGlute = sdEllipsoid(gpx, gpy, gpz, grx, gry, grz) * 0.82;
+  const dCheekSweep =
+    sdEllipsoid(
+      px * side - 0.098 * hipMult,
+      py + 0.244,
+      pz + 0.016,
+      0.075 * hipMult,
+      0.098,
+      0.078 * (0.86 + 0.14 * gluteScale)
+    ) * 0.86;
+  return sminC2(dGlute, dCheekSweep, 0.05);
 }
 
-function evalSingleThigh(px: number, py: number, pz: number, side: number): number {
-  const quadCurveZ = 0.014 * Math.exp(-sq((py + 0.255) / 0.135));
-  const trochanterArc = 0.016 * Math.exp(-sq((py + 0.165) / 0.13));
+function evalSingleThigh(
+  px: number,
+  py: number,
+  pz: number,
+  side: number,
+  hipScale: number
+): number {
+  const hipMult = 0.9 + 0.1 * hipScale;
   const tpx = px * side;
   const tpy = py;
   const tpz = pz;
 
-  const ax = 0.084;
-  const ay = -0.06;
-  const az = -0.024;
-  const bax = 0.065 - ax;
-  const bay = -0.43 - ay;
-  const baz = -0.002 - az;
+  const ax = 0.087 * hipMult;
+  const ay = -0.175;
+  const az = -0.01;
+  const bax = 0.074 - ax;
+  const bay = -0.645 - ay;
+  const baz = 0.002 - az;
   const baba = bax * bax + bay * bay + baz * baz;
   const h = clamp(
-    ((tpx - ax) * bax + (tpy - ay) * bay + (tpz - az) * baz) / baba,
+    ((tpx - ax) * bax + (tpy - ay) * bay + (tpz - az) * baz) / (baba > 1e-6 ? baba : 1e-6),
     0,
     1
   );
 
-  const qx = tpx - (ax + bax * h) - trochanterArc;
+  const quadCurveZ = 0.016 * Math.sin(3.14159 * Math.pow(h + 1e-5, 0.85));
+  const qx = tpx - (ax + bax * h);
   const qy = tpy - (ay + bay * h);
   const qz = tpz - (az + baz * h) - quadCurveZ;
 
-  const rMedial = mix(0.064, 0.052, h);
-  const rLateral = mix(0.072, 0.054, h);
-  const rDepthZ = mix(0.074, 0.062, h);
-  const rx = mix(rMedial, rLateral, smoothstepC2(-0.025, 0.025, qx));
+  const taper = smoothstepC2(0.0, 1.0, Math.pow(h + 1e-5, 0.94));
+  const outerBell = 0.021 * hipMult * Math.exp(-sq((h - 0.22) / 0.28));
+  const innerBell = 0.006 * (0.94 + 0.06 * hipScale) * Math.exp(-sq((h - 0.16) / 0.22));
+
+  const rMedial = mix(0.061 * (0.96 + 0.04 * hipScale), 0.044, taper) + innerBell;
+  const rLateral = mix(0.075 * hipMult, 0.047, taper) + outerBell;
+  const rDepthZ = mix(0.085, 0.052, taper) + 0.01 * Math.exp(-sq((h - 0.25) / 0.28));
+
+  const rx = mix(rMedial, rLateral, smoothstepC2(-0.028, 0.028, qx));
   const minR =
     rMedial < rLateral
       ? rMedial < rDepthZ
@@ -358,43 +395,42 @@ function evalSingleThigh(px: number, py: number, pz: number, side: number): numb
     tpx,
     tpy,
     tpz,
-    0.096,
-    -0.105,
-    0.024,
-    0.068,
-    -0.355,
-    0.026,
-    0.044,
-    0.042
+    0.086,
+    -0.22,
+    0.022,
+    0.074,
+    -0.585,
+    0.018,
+    0.045,
+    0.036
   );
 
   const dAdductor = sdEllipsoid(
-    tpx - 0.054,
-    tpy + 0.258,
+    tpx - 0.061,
+    tpy + 0.275,
     tpz + 0.004,
-    0.044,
-    0.095,
-    0.056
+    0.04,
+    0.132,
+    0.058
   );
 
-  const dTFL = sdCapsule(
+  const dHamstring = sdCapsule(
     tpx,
     tpy,
     tpz,
-    0.078,
-    -0.025,
-    -0.006,
-    0.088,
+    0.079,
     -0.29,
-    0.002,
-    0.044,
-    0.054
+    -0.032,
+    0.074,
+    -0.615,
+    -0.015,
+    0.055,
+    0.042
   );
 
-  let dThigh = sminC2(dQuadShaft, dRectusSwell, 0.042);
-  dThigh = sminC2(dThigh, dAdductor, 0.044);
-  dThigh = sminC2(dThigh, dTFL, 0.054);
-  return dThigh;
+  let dThigh = sminC2(dQuadShaft, dRectusSwell, 0.048);
+  dThigh = sminC2(dThigh, dAdductor, 0.042);
+  return sminC2(dThigh, dHamstring, 0.048);
 }
 
 /**
@@ -468,10 +504,15 @@ export function evalV21HeadSdf(
   const dJawEdge = sminC2(dRamus, dMandible, 0.018);
   head = sminC2(head, dJawEdge, 0.022);
 
-  // Upward-sloping submandibular trim plane
-  const underJawPlane = (hpy + 0.104) * SUB_NY + (hpz - (0.063 + u.chinZ)) * SUB_NZ;
-  const underJawMask = smoothstepC2(-0.015, 0.03, hpz);
-  head = smaxC2(head, underJawPlane - (1.0 - underJawMask) * 0.06, 0.012);
+  // Step 3 cheek-to-mandible blend & softened upward-sloping submandibular trim plane
+  const cheekJawBlend =
+    Math.exp(-(sq((ax - 0.048) / 0.022) + sq((hpy + 0.046) / 0.025))) *
+    smoothstepC2(0.005, 0.05, hpz);
+  head -= 0.0012 * cheekJawBlend;
+
+  const underJawPlane = (hpy + 0.1035) * SUB_NY + (hpz - (0.0615 + u.chinZ)) * SUB_NZ;
+  const underJawMask = smoothstepC2(-0.018, 0.032, hpz);
+  head = smaxC2(head, underJawPlane - (1.0 - underJawMask) * 0.06, 0.016);
 
   // Soft curved perioral cushion
   const dMuzzle = sdEllipsoid(hpx, hpy + 0.065, hpz - 0.063, 0.034, 0.023, 0.0225) * 0.88;
@@ -519,8 +560,8 @@ export function evalV21HeadSdf(
     const yUpperLid = 0.0064 * (1.0 - nx * nx) + 0.0009 * clamp(nx, -1.0, 1.0);
     const yLowerLid = -0.0044 * (1.0 - nx * nx);
     const dAlmond2D = Math.max(epTiltY - yUpperLid, yLowerLid - epTiltY);
-    const dEyeAperture = smaxC2(dAlmond2D, 0.004 - epz, 0.0022);
-    head = smaxC2(head, -dEyeAperture, 0.0013);
+    const dEyeAperture = smaxC2(dAlmond2D, 0.0042 - epz, 0.0016);
+    head = smaxC2(head, -dEyeAperture, 0.0009);
 
     const yCrease = 0.0096 * (1.0 - 0.66 * nx * nx);
     const upperFold =
@@ -534,7 +575,7 @@ export function evalV21HeadSdf(
     head += 0.0013 * upperFold + 0.0004 * lowerFold;
 
     const dEyeball = Math.sqrt(epx * epx + epy * epy + epz * epz) - 0.0136;
-    head = sminC2(head, dEyeball, 0.0006);
+    head = sminC2(head, dEyeball, 0.00035);
   }
 
   // C. Delicate, slightly shorter nose with soft upturned tip (wide safe guard)
@@ -654,8 +695,8 @@ export function evalV21HeadSdf(
     const tU = Math.abs(cxU) / mouthHalfW;
     const archZU = -1.75 * cxU * cxU;
     const cupidBow =
-      0.0021 * Math.exp(-sq((Math.abs(cxU) - 0.0072) / 0.0055)) -
-      0.001 * Math.exp(-sq(cxU / 0.0048));
+      0.0024 * Math.exp(-sq((Math.abs(cxU) - 0.0072) / 0.005)) -
+      0.0012 * Math.exp(-sq(cxU / 0.0044));
     const upperY = -0.0626 + cupidBow - 0.0052 * tU * tU;
     const upperZ = 0.0846 + archZU + 0.0028 * Math.exp(-sq(cxU / 0.012));
     const upperR = mix(0.0064, 0.0019, tU * tU);
@@ -676,21 +717,21 @@ export function evalV21HeadSdf(
         sq(hpx - cxL) + sq((hpy - lowerY) * 1.06) + sq((hpz - lowerZ) * 0.9)
       ) - lowerR;
 
-    const dLips = sminC2(dUpperLip, dLowerLip, 0.0012);
-    head = sminC2(head, dLips, 0.005);
+    const dLips = sminC2(dUpperLip, dLowerLip, 0.0008);
+    head = sminC2(head, dLips, 0.0046);
 
     const yPart =
       -0.068 -
       0.001 * Math.exp(-sq(ax / 0.0085)) +
       0.0004 * sq(clamp(ax / mouthHalfW, 0, 1));
     const partLine =
-      Math.exp(-sq((hpy - yPart) / 0.0011)) *
+      Math.exp(-sq((hpy - yPart) / 0.001)) *
       (1.0 - smoothstepC2(0.019, 0.0258, ax)) *
       smoothstepC2(0.068, 0.083, hpz);
     const cornerTuck =
       Math.exp(-(sq((ax - 0.0254) / 0.0042) + sq((hpy + 0.0682) / 0.0036))) *
       smoothstepC2(0.064, 0.078, hpz);
-    head += 0.0016 * partLine + 0.0012 * cornerTuck;
+    head += 0.002 * partLine + 0.0013 * cornerTuck;
   }
 
   // E. Proportional tilted anatomical ears (wide safe guard)
@@ -708,38 +749,38 @@ export function evalV21HeadSdf(
     earZ = ez2;
 
     const es = u.earScale;
-    const dEarShell = sdEllipsoid(earX, earY, earZ, 0.0056 * es, 0.0285 * es, 0.0155 * es);
+    const dEarShell = sdEllipsoid(earX, earY, earZ, 0.0058 * es, 0.0285 * es, 0.0155 * es);
     const dLobe = sdEllipsoid(
-      earX + 0.0015,
-      earY + 0.0215 * es,
-      earZ - 0.0035 * es,
-      0.0052 * es,
-      0.0095 * es,
-      0.0095 * es
+      earX + 0.0012,
+      earY + 0.021 * es,
+      earZ - 0.0032 * es,
+      0.0054 * es,
+      0.0098 * es,
+      0.0098 * es
     );
-    let dEar = sminC2(dEarShell, dLobe, 0.0065);
+    let dEar = sminC2(dEarShell, dLobe, 0.0082);
 
     const dConcha = sdEllipsoid(
-      earX - 0.0042 * es,
+      earX - 0.0038 * es,
       earY - 0.0015 * es,
       earZ - 0.0015 * es,
-      0.0055 * es,
+      0.0056 * es,
       0.0185 * es,
-      0.0092 * es
+      0.0095 * es
     );
-    dEar = smaxC2(dEar, -dConcha, 0.0038);
+    dEar = smaxC2(dEar, -dConcha, 0.0052);
 
     const dTragus = sdEllipsoid(
-      earX - 0.0018 * es,
+      earX - 0.0016 * es,
       earY + 0.0055 * es,
-      earZ - 0.0105 * es,
-      0.0034 * es,
-      0.0055 * es,
-      0.0038 * es
+      earZ - 0.0102 * es,
+      0.0036 * es,
+      0.0058 * es,
+      0.004 * es
     );
-    dEar = sminC2(dEar, dTragus, 0.003);
+    dEar = sminC2(dEar, dTragus, 0.0042);
 
-    head = sminC2(head, dEar, 0.0068);
+    head = sminC2(head, dEar, 0.0092);
   }
 
   return head;
@@ -763,42 +804,44 @@ export function evalV21MasterSdf(
 
   const absX = Math.sqrt(px * px + 0.000006);
 
-  // 1. Anterior pelvic tilt, curved mons shield & slender neck column
-  const lumbar = 0.03 * Math.exp(-sq((y + 0.015) / 0.135));
-  const thoracic = -0.014 * Math.exp(-sq((y - 0.22) / 0.17));
-  const sacral = -0.018 * Math.exp(-sq((y + 0.145) / 0.125));
+  // 1. Anterior pelvic tilt, low-hip bell & slender neck column (v31.12 Sculpt A)
+  const hipMult = 0.9 + 0.1 * u.hip;
+  const lumbar = 0.023 * Math.exp(-sq((y + 0.005) / 0.13));
+  const thoracic = -0.014 * Math.exp(-sq((y - 0.22) / 0.165));
+  const sacral = -0.019 * Math.exp(-sq((y + 0.145) / 0.125));
   const neckShift =
     0.006 * smoothstepC2(0.25, 0.38, y) - 0.012 * smoothstepC2(0.36, 0.49, y);
-  const pelvicWrap = -0.03 * sq(smoothstepC2(-0.07, -0.248, y));
+  const pelvicWrap = -0.028 * sq(smoothstepC2(-0.08, -0.258, y));
   const zCenter = lumbar + thoracic + sacral + neckShift + pelvicWrap;
   const qz = pz - zCenter;
 
-  const waistCurve = Math.exp(-sq((y - 0.035) / 0.155));
-  const ribFlare = smoothstepC2(-0.01, 0.24, y);
+  const waistCurve = Math.exp(-sq((y - 0.032) / 0.165));
+  const ribFlare = smoothstepC2(0.01, 0.24, y);
+  const lowHipBell = 0.026 * hipMult * Math.exp(-sq((y + 0.235) / 0.128));
   const neckTaper = smoothstepC2(0.215, 0.405, y);
 
-  const apronT = smoothstepC2(-0.075, -0.238, y);
-  const curvedApronWidth = Math.pow(apronT + 1e-5, 0.78);
-  const perinealUnderWrap = sq(smoothstepC2(-0.125, -0.246, y));
+  const apronT = smoothstepC2(-0.125, -0.26, y);
+  const curvedApronWidth = Math.pow(apronT + 1e-5, 0.86);
+  const perinealUnderWrap = sq(smoothstepC2(-0.14, -0.26, y));
 
-  let rx = 0.126 - 0.026 * u.waist * waistCurve + 0.016 * ribFlare;
-  const proudMonsBowl = 0.016 * Math.exp(-sq((y + 0.125) / 0.098));
-  let rzFront = 0.084 - 0.011 * u.waist * waistCurve + 0.011 * ribFlare + proudMonsBowl;
-  let rzBack = 0.082 - 0.014 * u.waist * waistCurve + 0.009 * ribFlare;
+  let rx = 0.124 - 0.016 * u.waist * waistCurve + 0.014 * ribFlare + lowHipBell;
+  const proudMonsBowl = 0.015 * Math.exp(-sq((y + 0.135) / 0.102));
+  let rzFront = 0.083 - 0.009 * u.waist * waistCurve + 0.011 * ribFlare + proudMonsBowl;
+  let rzBack = 0.083 - 0.008 * u.waist * waistCurve + 0.009 * ribFlare;
 
-  rx = mix(rx, 0.018, curvedApronWidth);
+  rx = mix(rx, 0.02, curvedApronWidth);
   rzFront = mix(rzFront, 0.044, perinealUnderWrap);
-  rzBack = mix(rzBack, 0.038, perinealUnderWrap);
+  rzBack = mix(rzBack, 0.04, perinealUnderWrap);
 
-  rx = Math.max(0.017, mix(rx, 0.041, neckTaper));
+  rx = Math.max(0.018, mix(rx, 0.041, neckTaper));
   rzFront = Math.max(0.026, mix(rzFront, 0.042, neckTaper));
   rzBack = Math.max(0.03, mix(rzBack, 0.045, neckTaper));
 
   const ribSuper = smoothstepC2(0.02, 0.22, y) * (1.0 - neckTaper);
-  const pExp = mix(2.0, 2.26, ribSuper);
+  const pExp = mix(2.0, 2.22, ribSuper);
   const dCross = sdAsymTorsoSlice(px, qz, rx, rzFront, rzBack, pExp);
 
-  let dCore = smaxC2(dCross, -0.235 - y, 0.03);
+  let dCore = smaxC2(dCross, -0.246 - y, 0.024);
   dCore = smaxC2(dCore, y - 0.485, 0.026);
 
   const frontMask = smoothstepC2(-0.085, 0.075, qz);
@@ -815,13 +858,13 @@ export function evalV21MasterSdf(
   const notch = Math.exp(-(sq(px / 0.014) + sq((y - 0.312) / 0.012)));
   dCore +=
     frontMask *
-    (0.0026 * navel + 0.0016 * notch + 0.0018 * lineaSemilunaris + 0.0018 * lineaAlba);
+    (0.0026 * navel + 0.0016 * notch + 0.0017 * lineaSemilunaris + 0.0017 * lineaAlba);
 
   const spineValley =
-    Math.exp(-sq(px / 0.024)) *
-    smoothstepC2(-0.12, -0.02, y) *
-    (1.0 - smoothstepC2(0.2, 0.34, y));
-  dCore += backMask * (0.0038 * spineValley);
+    Math.exp(-sq(px / 0.022)) *
+    smoothstepC2(-0.125, -0.015, y) *
+    (1.0 - smoothstepC2(0.2, 0.33, y));
+  dCore += backMask * (0.002 * spineValley);
 
   // 2. Neck-shoulder slope, upper back & continuous deltoid/arm start
   let body = dCore;
@@ -896,39 +939,35 @@ export function evalV21MasterSdf(
     let dUpperGirdle = sminC2(dTrap, dClav, 0.028);
     dUpperGirdle = sminC2(dUpperGirdle, dSCM, 0.032);
 
-    const dpX0 = absX - 0.178;
+    const dpX0 = absX - 0.174;
     const dpY0 = y - 0.266;
-    const dpZ0 = pz + 0.008;
+    const dpZ0 = pz - 0.002;
     const dDelt = sdEllipsoid(
       COS_DC * dpX0 - SIN_DC * dpY0,
       SIN_DC * dpX0 + COS_DC * dpY0,
       dpZ0,
-      0.042,
+      0.044,
       0.058,
-      0.044
+      0.048
     );
     const dArm = sdCapsule(
       absX,
       y,
       pz,
-      0.18,
+      0.176,
       0.26,
-      -0.008,
+      0.002,
       0.28,
       0.055,
-      -0.016,
-      0.037,
-      0.03
+      -0.010,
+      0.039,
+      0.031
     );
-    dUpperGirdle = sminC2(dUpperGirdle, sminC2(dDelt, dArm, 0.036), 0.038);
+    dUpperGirdle = sminC2(dUpperGirdle, sminC2(dDelt, dArm, 0.040), 0.048);
 
     body = sminC2(body, dBackMuscle, 0.07);
     const axillaMask = smoothstepC2(0.18, 0.27, y);
-    body = sminC2(body, dUpperGirdle, mix(0.015, 0.046, axillaMask));
-
-    const pitDist2 =
-      sq((absX - 0.15) / 0.024) + sq((y - 0.218) / 0.024) + sq((pz + 0.005) / 0.034);
-    body += 0.0038 * Math.exp(-pitDist2);
+    body = sminC2(body, dUpperGirdle, mix(0.030, 0.058, axillaMask));
   }
 
   // 3. Lifted, inner-round bilateral breasts (wide safe guard: zero cutoff at waist!)
@@ -943,49 +982,47 @@ export function evalV21MasterSdf(
     body = sminC2(body, dBreasts, kBreast);
   }
 
-  // 4. Curved inguinal ligament join, Q-angle thighs & lifted glutes (wide safe guard: y < 0.16!)
+  // 4. Curved inguinal ligament join, Q-angle thighs & lifted glutes (v31.12 Sculpt B/C)
   if (y < 0.16) {
-    const dGluteR = evalSingleGlute(px, y, pz, 1.0, u.sag, u.glute);
-    const dGluteL = evalSingleGlute(px, y, pz, -1.0, u.sag, u.glute);
-    const sacrumRelease = smoothstepC2(-0.155, -0.095, y);
-    const dGlutes = sminC2(dGluteL, dGluteR, mix(0.0042, 0.052, sacrumRelease));
+    const dGluteR = evalSingleGlute(px, y, pz, 1.0, u.sag, u.glute, u.hip);
+    const dGluteL = evalSingleGlute(px, y, pz, -1.0, u.sag, u.glute, u.hip);
+    const sacrumRelease = smoothstepC2(-0.12, -0.055, y);
+    const dGlutes = sminC2(dGluteL, dGluteR, mix(0.0038, 0.058, sacrumRelease));
 
-    const dThighR = evalSingleThigh(px, y, pz, 1.0);
-    const dThighL = evalSingleThigh(px, y, pz, -1.0);
+    const dThighR = evalSingleThigh(px, y, pz, 1.0, u.hip);
+    const dThighL = evalSingleThigh(px, y, pz, -1.0, u.hip);
     const dThighs = dThighL < dThighR ? dThighL : dThighR;
 
-    const underFoldY = smoothstepC2(-0.256, -0.198, y);
+    const excessX = absX - 0.058 > 0 ? absX - 0.058 : 0;
+    const smileY = -0.276 + 0.42 * sq(excessX);
+    const underFoldY = smoothstepC2(smileY - 0.02, smileY + 0.038, y);
     const backCheekZone =
-      smoothstepC2(0.005, -0.04, pz) * (1.0 - smoothstepC2(0.088, 0.132, absX));
-    const kGluteThigh = mix(mix(0.058, 0.0055, backCheekZone), 0.062, underFoldY);
+      smoothstepC2(0.012, -0.038, pz) *
+      (1.0 - smoothstepC2(0.125 * hipMult, 0.172 * hipMult, absX));
+    const kGluteThigh = mix(mix(0.056, 0.0082, backCheekZone), 0.064, underFoldY);
     const dLowerLimb = sminC2(dThighs, dGlutes, kGluteThigh);
 
-    const yLigament = -0.236 + 8.2 * sq(absX);
-    const aboveCrease = smoothstepC2(-0.01, 0.085, y - yLigament);
-    const outerHip = smoothstepC2(0.088, 0.132, absX);
+    const yLigament = -0.252 + 6.4 * sq(absX);
+    const aboveCrease = smoothstepC2(-0.012, 0.088, y - yLigament);
+    const outerHip = smoothstepC2(0.095 * hipMult, 0.152 * hipMult, absX);
     const groinSmooth = 1.0 - (1.0 - aboveCrease) * (1.0 - outerHip);
-    const kFrontGroin = mix(0.012, 0.072, groinSmooth);
+    const kFrontGroin = mix(0.009, 0.072, groinSmooth);
 
-    const cleftProtect = mix(smoothstepC2(0.003, 0.028, absX), 1.0, sacrumRelease);
-    const upperSacrum = smoothstepC2(-0.2, -0.085, y);
-    const kBackGlute = mix(0.018, 0.062, upperSacrum) * mix(0.15, 1.0, cleftProtect);
+    const cleftProtect = mix(
+      smoothstepC2(0.003, 0.034, absX),
+      1.0,
+      smoothstepC2(-0.135, -0.065, y)
+    );
+    const upperSacrum = smoothstepC2(-0.165, -0.045, y);
+    const kBackGlute = mix(0.024, 0.076, upperSacrum) * mix(0.2, 1.0, cleftProtect);
     const kPelvisJoin = mix(kBackGlute, kFrontGroin, frontMask);
 
     body = sminC2(body, dLowerLimb, kPelvisJoin);
-
-    const trochanterDimple = Math.exp(
-      -(
-        sq((absX - 0.118) / 0.026) +
-        sq((y + 0.168) / 0.046) +
-        sq((pz + 0.032) / 0.032)
-      )
-    );
-    body += 0.0018 * backMask * trochanterDimple;
   }
 
   if (y > -0.2 && y < 0.04 && pz < 0.04) {
     const dimpleDist2 = sq((absX - 0.036) / 0.016) + sq((y + 0.095) / 0.016);
-    body += 0.0011 * backMask * Math.exp(-dimpleDist2);
+    body += 0.0009 * backMask * Math.exp(-dimpleDist2);
   }
 
   // 5. Seamless neck-to-head join
@@ -1114,8 +1151,11 @@ export function buildV21Uniforms(
   const waistSliderBoost =
     1.0 + (ctrl.waistTaper - 0.66) * 0.45 - (p.bodyFat - 0.34) * 0.35;
 
+  const hipSliderBoost = 1.0 + (p.hipWidth - 0.5) * 0.36 + (ctrl.waistTaper - 0.66) * 0.14;
+
   return {
     waist: clamp(v.waistPinch * waistSliderBoost, 0.45, 1.55),
+    hip: clamp(hipSliderBoost, 0.8, 1.3),
     chest: clamp(v.chestProjection * chestSliderBoost, 0.68, 1.42),
     sag: clamp(v.gravitySag + sagSliderDelta, 0.0, 0.68),
     glute: clamp(v.gluteFullness * gluteSliderBoost, 0.72, 1.38),
@@ -1146,7 +1186,8 @@ function projectPointToV21Surface(
   hGrad: number,
   initGain: number,
   grad: [number, number, number],
-  out: [number, number, number]
+  out: [number, number, number],
+  refNormal: readonly [number, number, number] | null = null
 ): number {
   let qx = qx0;
   let qy = qy0;
@@ -1163,6 +1204,11 @@ function projectPointToV21Surface(
     if (it > 0) d = evalV21MasterSdf(qx, qy, qz, u);
     if (Math.abs(d) < 0.00014) break;
     evalV21Normal(qx, qy, qz, u, hGrad, grad);
+    if (refNormal) {
+      const align =
+        refNormal[0] * grad[0] + refNormal[1] * grad[1] + refNormal[2] * grad[2];
+      if (align < 0.12 && Math.abs(d) > 0.006) break;
+    }
     const gain = it < 3 ? initGain : 0.88;
     const step = clamp(d * gain, -maxStep, maxStep);
     if (!lockMidline) qx -= grad[0] * step;
@@ -1623,6 +1669,122 @@ export function applyV21SdfSculpt(
     }
   }
 
+  // Step 4b: Step 3 lightweight head-only final polish pass (restores crisp nose tip,
+  // Cupid's bow lip contact & eyelid rims using per-vertex minEdge spacing clamping!)
+  if (!isNpcLow && headStrength > 0.2) {
+    const minEdgeLen = computeMinEdgeLengths(pos, quads);
+    const headNormals = computeQuickVertexNormals(pos, quads);
+    const refN: [number, number, number] = [0, 0, 0];
+    for (let i = 0; i < vCount; i++) {
+      if (regIds[i] !== 0 || isEarVert[i] !== 0) continue;
+      const w = weights[i];
+      if (w < 0.4) continue;
+      const px = pos[i * 3];
+      const py = pos[i * 3 + 1];
+      const pz = pos[i * 3 + 2];
+      const lockMid = Math.abs(origPos[i * 3]) < 1e-4;
+      const [scX, scZ] = getMeshScaleXZ(tr, py);
+      const stepLim = Math.min(0.0038, Math.max(0.0008, minEdgeLen[i] * 0.4));
+      refN[0] = headNormals[i * 3];
+      refN[1] = headNormals[i * 3 + 1];
+      refN[2] = headNormals[i * 3 + 2];
+      projectPointToV21Surface(
+        px / scX,
+        meshToSdfY(tr, py),
+        pz / scZ,
+        u,
+        lockMid,
+        6,
+        stepLim,
+        0.00022,
+        0.85,
+        grad,
+        projOut,
+        refN
+      );
+      const ty = sdfToMeshY(tr, projOut[1]);
+      const [tscX, tscZ] = getMeshScaleXZ(tr, ty);
+      const tx = lockMid ? 0 : projOut[0] * tscX;
+      const tz = projOut[2] * tscZ;
+      pos[i * 3] = px + (tx - px) * w;
+      pos[i * 3 + 1] = py + (ty - py) * w;
+      pos[i * 3 + 2] = pz + (tz - pz) * w;
+    }
+  }
+
+  // Step 4b+: Final shoulder/axilla union fairing AFTER Step 3 re-snap so
+  // differential torso SDF projection cannot re-introduce a posterior armpit crease.
+  if (!isNpcLow && torsoStrength > 0.01) {
+    const shW = new Float32Array(vCount);
+    const shSeed = new Uint8Array(vCount);
+    for (let i = 0; i < vCount; i++) {
+      const ri = regIds[i];
+      if (ri !== 2 && ri !== 5) continue;
+      const nbs = adj[i];
+      for (let j = 0; j < nbs.length; j++) {
+        const rj = regIds[nbs[j]];
+        if ((ri === 2 && rj === 5) || (ri === 5 && rj === 2)) {
+          shSeed[i] = 1;
+          shW[i] = 0.48;
+          normalWeights[i] *= 0.45;
+          break;
+        }
+      }
+    }
+    const shRing1 = new Uint8Array(vCount);
+    for (let i = 0; i < vCount; i++) {
+      if (!shSeed[i]) continue;
+      const nbs = adj[i];
+      for (let j = 0; j < nbs.length; j++) {
+        const nb = nbs[j];
+        if (regIds[nb] === 2 || regIds[nb] === 5 || regIds[nb] === 6) {
+          shRing1[nb] = 1;
+          if (shW[nb] < 0.34) {
+            shW[nb] = 0.34;
+            normalWeights[nb] *= 0.72;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < vCount; i++) {
+      if (!shRing1[i]) continue;
+      const nbs = adj[i];
+      for (let j = 0; j < nbs.length; j++) {
+        const nb = nbs[j];
+        if (shW[nb] < 0.20 && (regIds[nb] === 2 || regIds[nb] === 5 || regIds[nb] === 6)) {
+          shW[nb] = 0.20;
+        }
+      }
+    }
+    for (let pass = 0; pass < 5; pass++) {
+      const tmp = Float32Array.from(pos);
+      for (let i = 0; i < vCount; i++) {
+        const w = shW[i];
+        if (w <= 0) continue;
+        const nbs = adj[i];
+        if (nbs.length === 0) continue;
+        let sx = 0, sy = 0, sz = 0;
+        for (let j = 0; j < nbs.length; j++) {
+          const v = nbs[j] * 3;
+          sx += tmp[v];
+          sy += tmp[v + 1];
+          sz += tmp[v + 2];
+        }
+        const inv = 1 / nbs.length;
+        const o = i * 3;
+        if (Math.abs(origPos[o]) > 0.00025) {
+          pos[o] = tmp[o] * (1 - w) + sx * inv * w;
+        }
+        pos[o + 1] = tmp[o + 1] * (1 - w) + sy * inv * w;
+        pos[o + 2] = tmp[o + 2] * (1 - w) + sz * inv * w;
+      }
+    }
+  }
+
+  // Step 4c: Exact bilateral X-symmetry mirror enforcement (v31.12 parity)
+  const symPairs = buildSymPairs(origPos);
+  const maxSymErrMm = enforceXSymmetryAndMeasure(pos, symPairs, origPos);
+
   // Step 5: Bake Exact On-Surface Analytic C² Normals & Measure Residual Accuracy
   let residSum = 0;
   let residCnt = 0;
@@ -1674,5 +1836,289 @@ export function applyV21SdfSculpt(
     bakeMs: performance.now() - t0,
     projectedVertexCount,
     meanResidualError: residCnt > 0 ? residSum / residCnt : 0,
+    maxSymErrMm,
   };
+}
+
+// =========================================================================
+// 6. V31.12 HELPERS: REG_RANK LOCKS, SPACING CLAMP, SYMMETRY & STAGE-1 FIT
+// =========================================================================
+
+/**
+ * Assigns compact fine-grained `sculptLockIds` mirroring v31.12's `REG_RANK`
+ * hierarchy without touching RPGForge's coarse canonical `regionIds` (0..11).
+ */
+export function assignSculptLockIds(mesh: QuadMeshData): Uint8Array {
+  const vCount = mesh.positions.length / 3;
+  const locks = new Uint8Array(vCount);
+  const { regionIds, subTags } = mesh;
+  for (let i = 0; i < vCount; i++) {
+    const reg = regionIds[i];
+    const st = subTags[i];
+    if (st === SUBTAG_EYE_SCLERA) {
+      locks[i] = SCULPT_LOCK_EYE;
+    } else if (reg === 0) {
+      locks[i] = SCULPT_LOCK_HEAD;
+    } else if (st === SUBTAG_HAND_DIGIT) {
+      locks[i] = SCULPT_LOCK_DIGIT_BASE;
+    } else if (reg === 8) {
+      locks[i] = SCULPT_LOCK_HAND;
+    } else if (reg === 5 || reg === 6 || reg === 7) {
+      locks[i] = SCULPT_LOCK_ARM;
+    } else if (st === SUBTAG_FOOT_DIGIT) {
+      const existing = mesh.sculptLockIds?.[i] ?? 0;
+      locks[i] =
+        existing >= SCULPT_LOCK_TOE_BASE && existing <= SCULPT_LOCK_TOE_BASE + 4
+          ? existing
+          : SCULPT_LOCK_FOOT;
+    } else if (reg === 11) {
+      locks[i] = SCULPT_LOCK_FOOT;
+    } else if (reg === 9 || reg === 10) {
+      locks[i] = SCULPT_LOCK_LEG;
+    } else {
+      locks[i] = SCULPT_LOCK_FULL;
+    }
+  }
+  mesh.sculptLockIds = locks;
+  return locks;
+}
+
+/**
+ * Per-vertex minimum incident quad edge length for anti-fold spacing clamping.
+ */
+function computeMinEdgeLengths(positions: Float32Array, quads: Uint32Array): Float32Array {
+  const vCount = positions.length / 3;
+  const minLen = new Float32Array(vCount);
+  minLen.fill(1.0);
+  const relaxEdge = (a: number, b: number) => {
+    const dx = positions[a * 3] - positions[b * 3];
+    const dy = positions[a * 3 + 1] - positions[b * 3 + 1];
+    const dz = positions[a * 3 + 2] - positions[b * 3 + 2];
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d < minLen[a]) minLen[a] = d;
+    if (d < minLen[b]) minLen[b] = d;
+  };
+  for (let q = 0; q < quads.length; q += 4) {
+    const a = quads[q];
+    const b = quads[q + 1];
+    const c = quads[q + 2];
+    const d = quads[q + 3];
+    relaxEdge(a, b);
+    relaxEdge(b, c);
+    relaxEdge(c, d);
+    relaxEdge(d, a);
+  }
+  return minLen;
+}
+
+function computeQuickVertexNormals(positions: Float32Array, quads: Uint32Array): Float32Array {
+  const nrm = new Float32Array(positions.length);
+  for (let q = 0; q < quads.length; q += 4) {
+    const a = quads[q];
+    const b = quads[q + 1];
+    const c = quads[q + 2];
+    const d = quads[q + 3];
+    const ux = positions[c * 3] - positions[a * 3];
+    const uy = positions[c * 3 + 1] - positions[a * 3 + 1];
+    const uz = positions[c * 3 + 2] - positions[a * 3 + 2];
+    const vx = positions[d * 3] - positions[b * 3];
+    const vy = positions[d * 3 + 1] - positions[b * 3 + 1];
+    const vz = positions[d * 3 + 2] - positions[b * 3 + 2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    nrm[a * 3] += nx; nrm[a * 3 + 1] += ny; nrm[a * 3 + 2] += nz;
+    nrm[b * 3] += nx; nrm[b * 3 + 1] += ny; nrm[b * 3 + 2] += nz;
+    nrm[c * 3] += nx; nrm[c * 3 + 1] += ny; nrm[c * 3 + 2] += nz;
+    nrm[d * 3] += nx; nrm[d * 3 + 1] += ny; nrm[d * 3 + 2] += nz;
+  }
+  for (let i = 0; i < positions.length; i += 3) {
+    const l = Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]);
+    if (l > 1e-8) {
+      const inv = 1.0 / l;
+      nrm[i] *= inv;
+      nrm[i + 1] *= inv;
+      nrm[i + 2] *= inv;
+    }
+  }
+  return nrm;
+}
+
+/**
+ * Spatial-hash bilateral X-mirror pairing (`(-x, y, z) <-> (x, y, z)`).
+ * Returns `symPair[v] = partnerIndex` (or `v` for midline vertices).
+ */
+function buildSymPairs(positions: Float32Array, tol = 0.0015): Int32Array {
+  const vCount = positions.length / 3;
+  const symPair = new Int32Array(vCount);
+  const invCell = 1.0 / tol;
+  const buckets = new Map<string, number[]>();
+
+  for (let i = 0; i < vCount; i++) {
+    symPair[i] = i;
+    const x = positions[i * 3];
+    if (Math.abs(x) <= 0.00025) continue;
+    const kx = Math.round(x * invCell);
+    const ky = Math.round(positions[i * 3 + 1] * invCell);
+    const kz = Math.round(positions[i * 3 + 2] * invCell);
+    const key = `${kx},${ky},${kz}`;
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(i);
+  }
+
+  for (let i = 0; i < vCount; i++) {
+    const x = positions[i * 3];
+    if (x <= 0.00025) continue;
+    const y = positions[i * 3 + 1];
+    const z = positions[i * 3 + 2];
+    const mkx = Math.round(-x * invCell);
+    const mky = Math.round(y * invCell);
+    const mkz = Math.round(z * invCell);
+    let best = -1;
+    let bestD2 = tol * tol * 2.25;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = buckets.get(`${mkx + dx},${mky + dy},${mkz + dz}`);
+          if (!list) continue;
+          for (let j = 0; j < list.length; j++) {
+            const c = list[j];
+            const ex = positions[c * 3] + x;
+            const ey = positions[c * 3 + 1] - y;
+            const ez = positions[c * 3 + 2] - z;
+            const d2 = ex * ex + ey * ey + ez * ez;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              best = c;
+            }
+          }
+        }
+      }
+    }
+    if (best >= 0) {
+      symPair[i] = best;
+      symPair[best] = i;
+    }
+  }
+  return symPair;
+}
+
+function enforceXSymmetryAndMeasure(
+  pos: Float32Array,
+  symPair: Int32Array,
+  origPos: Float32Array
+): number {
+  const vCount = pos.length / 3;
+  let maxSymErr = 0;
+  for (let i = 0; i < vCount; i++) {
+    const ox = origPos[i * 3];
+    if (Math.abs(ox) <= 0.00025) {
+      pos[i * 3] = 0;
+      continue;
+    }
+    const partner = symPair[i];
+    if (ox > 0 && partner !== i) {
+      const mx = 0.5 * (pos[i * 3] - pos[partner * 3]);
+      const my = 0.5 * (pos[i * 3 + 1] + pos[partner * 3 + 1]);
+      const mz = 0.5 * (pos[i * 3 + 2] + pos[partner * 3 + 2]);
+      pos[i * 3] = mx;
+      pos[i * 3 + 1] = my;
+      pos[i * 3 + 2] = mz;
+      pos[partner * 3] = -mx;
+      pos[partner * 3 + 1] = my;
+      pos[partner * 3 + 2] = mz;
+    }
+  }
+  for (let i = 0; i < vCount; i++) {
+    const sv = symPair[i];
+    if (sv === i && Math.abs(origPos[i * 3]) > 0.00025) continue;
+    const err = Math.hypot(
+      pos[i * 3] + pos[sv * 3],
+      pos[i * 3 + 1] - pos[sv * 3 + 1],
+      pos[i * 3 + 2] - pos[sv * 3 + 2]
+    );
+    if (err > maxSymErr) maxSymErr = err;
+  }
+  return maxSymErr * 1000;
+}
+
+/**
+ * Lightweight Stage-1 cage pre-fit executed BEFORE Catmull–Clark subdivision
+ * (adapted from v31.12's `shrinkwrapFit`), using per-vertex `minEdge` spacing
+ * clamping and `refNormal` guards so Catmull–Clark subdivides an already-aligned
+ * anatomical cage instead of requiring huge post-SubD displacements.
+ */
+export function applyPreSubdSdfFit(
+  mesh: QuadMeshData,
+  p: FullBodyParams,
+  ctrl: QuadAnatomyControls,
+  meta: V21ProjectionMeta
+): void {
+  const v21 = ctrl.v21Sculpt;
+  if (!v21.enabled || (v21.headStrength <= 0.05 && v21.torsoStrength <= 0.05)) return;
+
+  const pos = mesh.positions;
+  const origPos = Float32Array.from(pos);
+  const regIds = mesh.regionIds;
+  const subTags = mesh.subTags;
+  const quads = mesh.quads;
+  const vCount = pos.length / 3;
+  const u = buildV21Uniforms(p, ctrl);
+  const tr = buildIsotropicTransform(p, ctrl, meta);
+  const grad: [number, number, number] = [0, 0, 0];
+  const projOut: [number, number, number] = [0, 0, 0];
+  const refN: [number, number, number] = [0, 0, 0];
+  const symPairs = buildSymPairs(origPos);
+
+  for (let pass = 0; pass < 2; pass++) {
+    const minEdge = computeMinEdgeLengths(pos, quads);
+    const nrm = computeQuickVertexNormals(pos, quads);
+    for (let i = 0; i < vCount; i++) {
+      const reg = regIds[i];
+      const st = subTags[i];
+      // Preserve protruding 3D C-pinna ear topology cleanly
+      if (reg === 0 && st > SUBTAG_EAR_LOOP0 && st <= SUBTAG_EAR_CONCHA) continue;
+      if (reg > 4) continue;
+      const w = (reg === 0 ? v21.headStrength : v21.torsoStrength) * (pass === 0 ? 0.55 : 0.45);
+      if (w < 0.05) continue;
+
+      const px = pos[i * 3];
+      const py = pos[i * 3 + 1];
+      const pz = pos[i * 3 + 2];
+      const lockMid = Math.abs(origPos[i * 3]) <= 0.00025;
+      const [scX, scZ] = getMeshScaleXZ(tr, py);
+      const isHead = reg === 0;
+      const baseLim = isHead ? 0.0052 : 0.011;
+      const stepLim = Math.min(baseLim, Math.max(0.0011, minEdge[i] * (isHead ? 0.44 : 0.48)));
+      refN[0] = nrm[i * 3];
+      refN[1] = nrm[i * 3 + 1];
+      refN[2] = nrm[i * 3 + 2];
+      projectPointToV21Surface(
+        px / scX,
+        meshToSdfY(tr, py),
+        pz / scZ,
+        u,
+        lockMid,
+        5,
+        stepLim,
+        isHead ? 0.0003 : 0.0005,
+        0.92,
+        grad,
+        projOut,
+        refN
+      );
+      const ty = sdfToMeshY(tr, projOut[1]);
+      const [tscX, tscZ] = getMeshScaleXZ(tr, ty);
+      const tx = lockMid ? 0 : projOut[0] * tscX;
+      const tz = projOut[2] * tscZ;
+      pos[i * 3] = px + (tx - px) * w;
+      pos[i * 3 + 1] = py + (ty - py) * w;
+      pos[i * 3 + 2] = pz + (tz - pz) * w;
+    }
+    enforceXSymmetryAndMeasure(pos, symPairs, origPos);
+  }
 }

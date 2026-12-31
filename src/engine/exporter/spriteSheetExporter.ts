@@ -375,7 +375,13 @@ function buildPieceSkinnedMesh(
     roughness: piece.roughness,
     metalness: piece.metalness,
     clearcoat: piece.clearcoat ?? 0,
-    clearcoatRoughness: 0.35,
+    clearcoatRoughness: 0.32,
+    sheen: piece.sheen ?? 0,
+    sheenRoughness: piece.slot === 'hair' ? 0.56 : 0.72,
+    sheenColor: new THREE.Color(piece.sheenColorHex ?? '#d4b68c'),
+    anisotropy: piece.anisotropy ?? 0,
+    specularIntensity: piece.slot === 'hair' ? 0.72 : 1.0,
+    side: THREE.DoubleSide,
   });
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.frustumCulled = false;

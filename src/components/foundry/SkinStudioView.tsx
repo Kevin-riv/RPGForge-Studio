@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   Box,
   Download,
@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
+  DEFAULT_SKIN_PBR_PARAMS,
   ProceduralSkinTextureSet,
   SKIN_MAP_CHANNELS,
   SKIN_PROFILES,
@@ -19,7 +20,7 @@ import {
   downloadSkinMapPng,
 } from '../../engine/renderer/skinLayer';
 import { SkinInspectorPanel } from './SkinInspectorPanel';
-import { useSharedSkinParams } from './useSharedSkinParams';
+import { sanitizeSkinPbrParams, useSharedSkinParams } from './useSharedSkinParams';
 import type { SavedSkinPreset } from '../../types/project';
 import type { SkinPbrParams } from '../../engine/renderer/skinLayer';
 
@@ -29,6 +30,7 @@ export interface SkinStudioViewProps {
   /** Optional button to jump straight to the full 3D character mesh with current skin applied. */
   onApplyToCharacter?: () => void;
   activeCharacterName?: string;
+  initialSkinParams?: SkinPbrParams;
   skinPresets?: SavedSkinPreset[];
   onSaveSkinPreset?: (name: string, params: SkinPbrParams) => void;
   onSkinChanged?: (params: SkinPbrParams) => void;
@@ -101,6 +103,7 @@ export const SkinStudioView: React.FC<SkinStudioViewProps> = ({
   embedded = false,
   onApplyToCharacter,
   activeCharacterName,
+  initialSkinParams,
   skinPresets,
   onSaveSkinPreset,
   onSkinChanged,
@@ -112,6 +115,15 @@ export const SkinStudioView: React.FC<SkinStudioViewProps> = ({
   const [resolution, setResolution] = useState<256 | 512 | 1024>(512);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
+
+  const lastExternalSkinSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialSkinParams) return;
+    const sig = JSON.stringify(initialSkinParams);
+    if (lastExternalSkinSigRef.current === sig) return;
+    lastExternalSkinSigRef.current = sig;
+    updateSkinParams(initialSkinParams);
+  }, [initialSkinParams, updateSkinParams]);
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
   const stage2dCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -306,6 +318,22 @@ export const SkinStudioView: React.FC<SkinStudioViewProps> = ({
       threeStateRef.current.autoSpin = autoRotate;
     }
   }, [autoRotate]);
+
+  // Ensure WebGL camera & canvas size are refreshed when toggling back to 3D mode after container was display:none
+  useEffect(() => {
+    if (stageMode !== '3d' || webglUnavailable) return;
+    const raf = window.requestAnimationFrame(() => {
+      const host = stageHostRef.current;
+      const st = threeStateRef.current;
+      if (!host || !st) return;
+      const w = Math.max(200, host.clientWidth);
+      const h = Math.max(200, host.clientHeight);
+      st.camera.aspect = w / h;
+      st.camera.updateProjectionMatrix();
+      st.renderer.setSize(w, h);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [stageMode, webglUnavailable]);
 
   // Apply synthesized 7-channel maps & lighting onto 3D sphere material
   useEffect(() => {
@@ -629,10 +657,17 @@ export const SkinStudioView: React.FC<SkinStudioViewProps> = ({
             skinParams={skinParams}
             textureSet={textureSet}
             onChangeParams={(patch) => {
+              const next = sanitizeSkinPbrParams({ ...skinParams, ...patch }, skinParams);
+              lastExternalSkinSigRef.current = JSON.stringify(next);
               updateSkinParams(patch);
-              onSkinChanged?.({ ...skinParams, ...patch });
+              onSkinChanged?.(next);
             }}
-            onResetParams={resetSkinParams}
+            onResetParams={() => {
+              const resetNext = { ...DEFAULT_SKIN_PBR_PARAMS };
+              lastExternalSkinSigRef.current = JSON.stringify(resetNext);
+              resetSkinParams();
+              onSkinChanged?.(resetNext);
+            }}
           />
         </aside>
       </div>

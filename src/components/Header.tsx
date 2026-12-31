@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { RPGForgeState } from '../types/rpg';
 import { ProjectCharacterRecord } from '../types/project';
 import { calculateTotalStats } from '../services/statCalculator';
@@ -35,6 +35,14 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenGodotExport,
   onReset,
 }) => {
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  useEffect(() => {
+    if (!confirmingReset) return;
+    const timer = window.setTimeout(() => setConfirmingReset(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmingReset]);
+
   const { derivedStats } = calculateTotalStats(
     state.attributes,
     state.equipment,
@@ -73,7 +81,25 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Character Switcher & Quick Stats Banner */}
+        {/* Compact Character Switcher for mobile / tablet viewports */}
+        {characters && characters.length > 0 && onSwitchCharacter && (
+          <div className="lg:hidden min-w-0 max-w-[165px] sm:max-w-[220px]">
+            <select
+              aria-label="Active character mobile"
+              value={activeCharacterId ?? characters[0].id}
+              onChange={(e) => onSwitchCharacter(e.target.value)}
+              className="w-full bg-[#101215] border border-[#323840] rounded px-2 py-1 text-[11px] font-medium text-[#E0DED9] focus:outline-none focus:border-[#B29670] cursor-pointer truncate"
+            >
+              {characters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (Lv.{c.rpgState.progression.level})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Character Switcher & Quick Stats Banner (Desktop) */}
         <div className="hidden lg:flex items-center gap-3 bg-[#141619]/90 px-3 py-1.5 rounded-lg border border-[#323840] text-xs shadow-inner">
           <div className="flex items-center gap-2">
             {characters && characters.length > 0 && onSwitchCharacter ? (
@@ -166,13 +192,28 @@ export const Header: React.FC<HeaderProps> = ({
             <span>Godot</span>
           </button>
 
-          <button
-            onClick={onReset}
-            className="p-1.5 text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126] rounded-md border border-transparent transition cursor-pointer"
-            title="Reset Project"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
+          {confirmingReset ? (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmingReset(false);
+                onReset();
+              }}
+              className="px-2 py-1 text-[11px] font-mono font-semibold bg-rose-900/60 hover:bg-rose-800/80 text-rose-200 rounded-md border border-rose-500/60 transition cursor-pointer"
+              title="Click again to confirm full project reset"
+            >
+              Confirm?
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingReset(true)}
+              className="p-1.5 text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126] rounded-md border border-transparent transition cursor-pointer"
+              title="Reset Project"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </header>

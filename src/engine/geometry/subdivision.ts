@@ -40,7 +40,7 @@ export function catmullClarkStep(
   const regionWeights = options.regionSmoothWeights;
   const edgeCreases = options.edgeCreases;
 
-  const { positions, uvs, colors, regionIds, subTags, quads } = mesh;
+  const { positions, uvs, colors, regionIds, subTags, sculptLockIds, quads } = mesh;
   const vCount = positions.length / 3;
   const fCount = quads.length / 4;
 
@@ -104,6 +104,12 @@ export function catmullClarkStep(
   const newCol = new Float32Array(totalV * 3);
   const newReg = new Uint8Array(totalV);
   const newTag = new Uint8Array(totalV);
+  const newLock = sculptLockIds ? new Uint8Array(totalV) : undefined;
+  const pickLock = (a: number, b: number): number => {
+    if (a === 0) return b;
+    if (b === 0) return a;
+    return a <= b ? a : b;
+  };
 
   // Copy face points
   for (let f = 0; f < fCount; f++) {
@@ -137,6 +143,12 @@ export function catmullClarkStep(
     }
     newReg[vi] = bestReg;
     newTag[vi] = Math.max(subTags[a], subTags[b], subTags[c], subTags[d]);
+    if (newLock && sculptLockIds) {
+      newLock[vi] = pickLock(
+        pickLock(sculptLockIds[a], sculptLockIds[b]),
+        pickLock(sculptLockIds[c], sculptLockIds[d])
+      );
+    }
   }
 
   // Accumulators for original vertices
@@ -212,6 +224,9 @@ export function catmullClarkStep(
     }
     newReg[vi] = regionIds[a] <= regionIds[b] ? regionIds[a] : regionIds[b];
     newTag[vi] = Math.max(subTags[a], subTags[b]);
+    if (newLock && sculptLockIds) {
+      newLock[vi] = pickLock(sculptLockIds[a], sculptLockIds[b]);
+    }
   }
 
   // 4. Updated original vertices with boundary & regional smoothing mask support
@@ -251,6 +266,9 @@ export function catmullClarkStep(
     newCol[i * 3 + 2] = colors[i * 3 + 2];
     newReg[i] = regionIds[i];
     newTag[i] = subTags[i];
+    if (newLock && sculptLockIds) {
+      newLock[i] = sculptLockIds[i];
+    }
   }
 
   // 5. Emit 4 child quads per parent quad (preserving parent CCW winding)
@@ -280,6 +298,7 @@ export function catmullClarkStep(
     colors: newCol,
     regionIds: newReg,
     subTags: newTag,
+    sculptLockIds: newLock,
     quads: newQuads,
     partName: mesh.partName,
   };

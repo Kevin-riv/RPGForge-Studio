@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SKIN_PBR_PARAMS,
   SkinPbrParams,
@@ -73,43 +73,42 @@ export function useSharedSkinParams(): {
   resetSkinParams: () => void;
 } {
   const [skinParams, setSkinParams] = useState<SkinPbrParams>(() => loadStoredSkinParams());
+  const localChangeRef = useRef(false);
 
   useEffect(() => {
     const handleSync = (evt: Event) => {
       const custom = evt as CustomEvent<SkinPbrParams>;
       if (custom.detail) {
-        setSkinParams(custom.detail);
+        const sanitized = sanitizeSkinPbrParams(custom.detail);
+        setSkinParams((prev) =>
+          JSON.stringify(prev) === JSON.stringify(sanitized) ? prev : sanitized
+        );
       }
     };
     window.addEventListener(SKIN_SYNC_EVENT, handleSync);
     return () => window.removeEventListener(SKIN_SYNC_EVENT, handleSync);
   }, []);
 
-  const persistAndBroadcast = useCallback((next: SkinPbrParams) => {
+  useEffect(() => {
+    if (!localChangeRef.current) return;
+    localChangeRef.current = false;
     try {
-      window.localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(SKIN_STORAGE_KEY, JSON.stringify(skinParams));
     } catch {
       // Ignore storage quota restrictions
     }
-    window.dispatchEvent(new CustomEvent<SkinPbrParams>(SKIN_SYNC_EVENT, { detail: next }));
+    window.dispatchEvent(new CustomEvent<SkinPbrParams>(SKIN_SYNC_EVENT, { detail: skinParams }));
+  }, [skinParams]);
+
+  const updateSkinParams = useCallback((patch: Partial<SkinPbrParams>) => {
+    localChangeRef.current = true;
+    setSkinParams((prev) => sanitizeSkinPbrParams({ ...prev, ...patch }, prev));
   }, []);
 
-  const updateSkinParams = useCallback(
-    (patch: Partial<SkinPbrParams>) => {
-      setSkinParams((prev) => {
-        const next = sanitizeSkinPbrParams({ ...prev, ...patch }, prev);
-        persistAndBroadcast(next);
-        return next;
-      });
-    },
-    [persistAndBroadcast]
-  );
-
   const resetSkinParams = useCallback(() => {
-    const next = { ...DEFAULT_SKIN_PBR_PARAMS };
-    setSkinParams(next);
-    persistAndBroadcast(next);
-  }, [persistAndBroadcast]);
+    localChangeRef.current = true;
+    setSkinParams({ ...DEFAULT_SKIN_PBR_PARAMS });
+  }, []);
 
   return { skinParams, updateSkinParams, resetSkinParams };
 }

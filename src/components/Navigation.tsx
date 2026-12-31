@@ -31,7 +31,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'foundry' as const, label: 'Character Foundry', icon: Sparkles },
     { id: 'character' as const, label: 'Attributes & Stats', icon: User, badge: unspentAttributePoints > 0 ? `+${unspentAttributePoints}` : null },
     { id: 'skills' as const, label: 'Skill Tree', icon: GitFork, badge: unspentSkillPoints > 0 ? `${unspentSkillPoints}` : null },
-    { id: 'inventory' as const, label: 'Inventory & Gear', icon: Backpack },
+    { id: 'inventory' as const, label: 'Inventory & Gear', icon: Backpack, badge: inventoryCount > 0 ? `${inventoryCount}` : null },
     { id: 'combat' as const, label: 'Combat Arena', icon: Swords },
     { id: 'forge' as const, label: 'Item Forge', icon: Hammer },
     { id: 'godot' as const, label: 'Godot Export', icon: Code2 },

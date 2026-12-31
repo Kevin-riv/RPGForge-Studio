@@ -26,6 +26,7 @@ import {
   buildPerinealBridge,
   ArmMeta,
 } from './handsFeet';
+import { applyFootSdfFit, FootSdfTransform } from './footSculptSdf';
 import {
   buildCleanPinnaEar,
   buildIntegratedNose,
@@ -38,9 +39,15 @@ import {
   SUBTAG_CHEST_APEX,
   SUBTAG_CHEST_LOOP0,
   SUBTAG_EAR_RING_BASE,
+  SUBTAG_EYELID_RIM,
+  SUBTAG_LIP_SEAM,
   SUBTAG_NOSE,
 } from './params';
-import { applyV21SdfSculpt } from './v21SdfSculpt';
+import {
+  applyPreSubdSdfFit,
+  applyV21SdfSculpt,
+  assignSculptLockIds,
+} from './v21SdfSculpt';
 
 export type QuadLodProfileId = LodProfileId | 'sculpting-preview';
 
@@ -74,6 +81,7 @@ export interface QuadBodyGenerationResult extends GenerationResult {
     bakeMs: number;
     projectedVertexCount: number;
     meanResidualError: number;
+    maxSymErrMm?: number;
   };
 }
 
@@ -847,14 +855,14 @@ function applyPostSubdivisionSculpt(
     else if (st >= 2 && st <= 4) w = Math.max(w, 0.22);
 
     // Shoulder-arm transition: any torso/shoulder/upper-arm vertex adjacent to a different region near shoulder
-    if ((ri === 2 || ri === 5) && y > meta.yAxilla - 0.04 * sH && y < meta.yClav + 0.015 * sH && ax > meta.shW * 0.42) {
+    if ((ri === 2 || ri === 5 || ri === 6) && y > meta.yAxilla - 0.055 * sH && y < meta.yClav + 0.025 * sH && ax > meta.shW * 0.40) {
       let crosses = false;
       for (let j = 0; j < adj[i].length; j++) {
         const rj = mesh.regionIds[adj[i][j]];
         if ((ri === 2 && rj === 5) || (ri === 5 && rj === 2)) { crosses = true; break; }
       }
       if (crosses) shoulderBoundary[i] = 1;
-      w = Math.max(w, crosses ? 0.46 : 0.24);
+      w = Math.max(w, crosses ? 0.56 : 0.28);
     }
 
     // Hip-to-thigh inguinal & crotch saddle transition
@@ -869,15 +877,24 @@ function applyPostSubdivisionSculpt(
     }
     smoothWeights[i] = w;
   }
-  // Propagate 1 extra ring around shoulder boundary for silky deltoid blend
+  // Propagate 2 extra rings around shoulder boundary for silky deltoid & axilla blend
+  const shoulderRing1 = new Uint8Array(vCount);
   for (let i = 0; i < vCount; i++) {
     if (!shoulderBoundary[i]) continue;
     for (let j = 0; j < adj[i].length; j++) {
       const nb = adj[i][j];
-      if (smoothWeights[nb] < 0.30) smoothWeights[nb] = 0.30;
+      shoulderRing1[nb] = 1;
+      if (smoothWeights[nb] < 0.42) smoothWeights[nb] = 0.42;
     }
   }
-  for (let pass = 0; pass < 5; pass++) {
+  for (let i = 0; i < vCount; i++) {
+    if (!shoulderRing1[i]) continue;
+    for (let j = 0; j < adj[i].length; j++) {
+      const nb = adj[i][j];
+      if (smoothWeights[nb] < 0.28) smoothWeights[nb] = 0.28;
+    }
+  }
+  for (let pass = 0; pass < 6; pass++) {
     const tmp = Float32Array.from(pos);
     for (let i = 0; i < vCount; i++) {
       let w = smoothWeights[i];
@@ -973,6 +990,7 @@ export function generateQuadProceduralBody(
   let weaponGripR: [number, number, number];
   let fingerCount = 0;
   let toeCount = 0;
+  let footSdfTransform: FootSdfTransform | null = null;
   let sculptMeta: Parameters<typeof applyPostSubdivisionSculpt>[4];
 
   if (lodId === 'npc-low') {
@@ -1047,10 +1065,20 @@ export function generateQuadProceduralBody(
     rawCage = new QuadControlCage(baseSanitized.skinToneHex);
     const N_RAD = 32;
     const rBreast0 = 12; // 4×4 portals: r=12..16, c=1..5 (L) & c=27..31 (R)
-    const rArm0 = 17; // 5×4 portals: r=17..22, c=7..11 (L) & c=21..25 (R)
+    const rArm0 = 17; // 5×4 portals centered at exact lateral 90°/270°: r=17..22, c=6..10 (L) & c=22..26 (R)
     const rFace0 = 34; // Nose (3×2: yf=0.39..0.57) & Ears (4×2: yf=0.39..0.64)
 
-    interface TrunkRowSpec { y: number; rx: number; zf: number; zb: number; zc: number; reg: number; fType: number; }
+    interface TrunkRowSpec {
+      y: number;
+      ySideDelta?: number;
+      yBackDelta?: number;
+      rx: number;
+      zf: number;
+      zb: number;
+      zc: number;
+      reg: number;
+      fType: number;
+    }
     const trunkSpecs: TrunkRowSpec[] = [];
 
     const lowerYs = [
@@ -1087,11 +1115,11 @@ export function generateQuadProceduralBody(
 
     const shSpan = Math.max(0.032 * H, yClav - yAxilla);
     const shRings: Array<[number, number, number, number, number]> = [
-      [yAxilla, shW * 0.84, 0.107, 0.107, -0.015],
-      [yAxilla + shSpan * 0.22, shW * 0.87, 0.102, 0.104, -0.015],
-      [yAxilla + shSpan * 0.44, shW * 0.88, 0.095, 0.099, -0.014],
-      [yAxilla + shSpan * 0.66, shW * 0.81, 0.086, 0.091, -0.012],
-      [yAxilla + shSpan * 0.84, shW * 0.66, 0.076, 0.080, -0.007],
+      [yAxilla, shW * 0.85, 0.107, 0.105, -0.009],
+      [yAxilla + shSpan * 0.22, shW * 0.88, 0.102, 0.102, -0.009],
+      [yAxilla + shSpan * 0.44, shW * 0.88, 0.096, 0.097, -0.008],
+      [yAxilla + shSpan * 0.66, shW * 0.81, 0.087, 0.090, -0.007],
+      [yAxilla + shSpan * 0.84, shW * 0.66, 0.077, 0.079, -0.005],
       [yClav, Math.max(neckW * 1.48, shW * 0.42), 0.066, 0.070, -0.003],
     ];
     for (const [ry, rx, zf, zb, zc] of shRings) {
@@ -1119,7 +1147,17 @@ export function generateQuadProceduralBody(
       fullDensity: true,
     });
     for (const nh of neckHeadSpecs) {
-      trunkSpecs.push({ y: nh.y, rx: nh.rx, zf: nh.zf, zb: nh.zb, zc: nh.zc, reg: nh.regionId, fType: nh.faceType });
+      trunkSpecs.push({
+        y: nh.y,
+        ySideDelta: nh.ySideDelta,
+        yBackDelta: nh.yBackDelta,
+        rx: nh.rx,
+        zf: nh.zf,
+        zb: nh.zb,
+        zc: nh.zc,
+        reg: nh.regionId,
+        fType: nh.faceType,
+      });
     }
 
     const R_TOP = trunkSpecs.length - 1;
@@ -1159,14 +1197,31 @@ export function generateQuadProceduralBody(
           vz += 0.0030 * browP * sH * Math.pow((cs - 0.65) / 0.35, 1.5);
         }
         if (Math.abs(vx) < 1e-12) vx = 0;
-        row.push(rawCage.addVertex(vx, sp.y, vz, sp.reg, 0, [c / N_RAD, sp.y / H]));
+        // Sloped anatomical head ring Y-profile (v31.12 HEAD_RING_SPEC)
+        let vy = sp.y;
+        if (sp.ySideDelta || sp.yBackDelta) {
+          const backT = Math.max(0, -cs);
+          const sideT = Math.abs(s);
+          vy += (sp.ySideDelta ?? 0) * sideT * sideT + (sp.yBackDelta ?? 0) * backT * backT;
+        }
+        // Subtle Step 3 semantic tags for lip seam & eyelid rims (keeps regionIds 0..11 intact!)
+        let vTag = 0;
+        if (sp.reg === 0 && cs > 0.72) {
+          const absAng = Math.abs(Math.atan2(s, cs));
+          if (sp.fType === 3 && absAng < 0.42 && r >= 30 && r <= 32) {
+            vTag = SUBTAG_LIP_SEAM;
+          } else if (sp.fType === 4 && absAng > 0.16 && absAng < 0.65 && r >= 36 && r <= 38) {
+            vTag = SUBTAG_EYELID_RIM;
+          }
+        }
+        row.push(rawCage.addVertex(vx, vy, vz, sp.reg, vTag, [c / N_RAD, sp.y / H]));
       }
       trunkGrid.push(row);
     }
 
     const isSkippedTrunkQuad = (r: number, c: number): boolean => {
       if (r >= rBreast0 && r < rBreast0 + 4 && ((c >= 1 && c < 5) || (c >= 27 && c < 31))) return true;
-      if (r >= rArm0 && r < rArm0 + 5 && ((c >= 7 && c < 11) || (c >= 21 && c < 25))) return true;
+      if (r >= rArm0 && r < rArm0 + 5 && ((c >= 6 && c < 10) || (c >= 22 && c < 26))) return true;
       if (r >= rFace0 && r < rFace0 + 3 && (c === 31 || c === 0)) return true;
       if (r >= rFace0 && r < rFace0 + 4 && (c === 8 || c === 9 || c === 22 || c === 23)) return true;
       return false;
@@ -1288,6 +1343,7 @@ export function generateQuadProceduralBody(
       handFoot: ctrl.handFoot, articulatedToes: true,
     });
     toeCount = fL.toeCount + fR.toeCount;
+    footSdfTransform = fL.meta.sdfTransform;
 
     landmarksRaw = buildStandard24Landmarks({
       yCrown, yNeckBase, yClav, yBreastLo, yBreastHi, yWaist, yHip, yCrotch, yKnee, yAnkle,
@@ -1304,12 +1360,43 @@ export function generateQuadProceduralBody(
   const repaired = repairQuadTopology(rawCage.toQuadMesh(`QuadBody_${lodId}`));
   let workingMesh = repaired.mesh;
 
-  // 2. Catmull-Clark subdivision per LOD profile
+  // 1b. Assign fine-grained REG_RANK sculpt locks (preserves coarse regionIds 0..11)
+  assignSculptLockIds(workingMesh);
+
+  // 1c. Pre-SubD Stage-1 SDF fit (adapted from v31.12 `shrinkwrapFit`) when subdividing
   const subdivLevels = clamp(
     Math.floor(rawParams.subdivisionLevels ?? LOD_SUBDIV_LEVELS[lodId]),
     0,
     2
   );
+  if (subdivLevels > 0 && ctrl.v21Sculpt.enabled) {
+    applyPreSubdSdfFit(workingMesh, baseSanitized, ctrl, {
+      sH: sculptMeta.sH,
+      H: sculptMeta.H,
+      headH: sculptMeta.headH,
+      hipW: sculptMeta.hipW,
+      shW: sculptMeta.shW,
+      yCrotch: sculptMeta.yCrotch,
+      yHip: sculptMeta.yHip,
+      yWaist: sculptMeta.yWaist,
+      yRib: sculptMeta.yRib,
+      yBreastLo: sculptMeta.yBreastLo,
+      yBreastHi: sculptMeta.yBreastHi,
+      yAxilla: sculptMeta.yAxilla,
+      yClav: sculptMeta.yClav,
+      yNeckBase: sculptMeta.yNeckBase,
+      yChin: sculptMeta.yChin,
+      yKnee: sculptMeta.yKnee,
+      yAnkle: sculptMeta.yAnkle,
+      shoulderPivotL: sculptMeta.armL.shoulderPivot,
+      shoulderPivotR: sculptMeta.armR.shoulderPivot,
+      armLen: sculptMeta.armL.armLen,
+      armDirL: sculptMeta.armL.T,
+      armDirR: sculptMeta.armR.T,
+    });
+  }
+
+  // 2. Catmull-Clark subdivision per LOD profile (with REG_RANK sculptLockIds inheritance!)
   if (subdivLevels > 0) {
     workingMesh = catmullClarkSubdivide(workingMesh, {
       levels: subdivLevels,
@@ -1353,6 +1440,12 @@ export function generateQuadProceduralBody(
     lodId
   );
 
+  // 3c. Toe-locked & foot-locked C² v31.12 sculpted foot SDF shrinkwrap (feet only)
+  const footSdfRes =
+    footSdfTransform && lodId !== 'npc-low'
+      ? applyFootSdfFit(workingMesh, footSdfTransform, true)
+      : null;
+
   if (v21Res) {
     // Carry weapon grips with seamless shoulder socket shift
     weaponGripL[0] += v21Res.armShiftL[0];
@@ -1393,9 +1486,20 @@ export function generateQuadProceduralBody(
   const baseRgb = hexToLinearRgb(baseSanitized.skinToneHex);
   for (let i = 0; i < workingMesh.positions.length / 3; i++) {
     const mBoost = 1 - 0.08 * muscleMask[i];
-    workingMesh.colors[i * 3] = baseRgb[0] * mBoost;
-    workingMesh.colors[i * 3 + 1] = baseRgb[1] * mBoost;
-    workingMesh.colors[i * 3 + 2] = baseRgb[2] * mBoost;
+    const st = workingMesh.subTags[i];
+    if (st === SUBTAG_LIP_SEAM) {
+      workingMesh.colors[i * 3] = baseRgb[0] * 1.04 * mBoost;
+      workingMesh.colors[i * 3 + 1] = baseRgb[1] * 0.84 * mBoost;
+      workingMesh.colors[i * 3 + 2] = baseRgb[2] * 0.86 * mBoost;
+    } else if (st === SUBTAG_EYELID_RIM) {
+      workingMesh.colors[i * 3] = baseRgb[0] * 0.96 * mBoost;
+      workingMesh.colors[i * 3 + 1] = baseRgb[1] * 0.93 * mBoost;
+      workingMesh.colors[i * 3 + 2] = baseRgb[2] * 0.93 * mBoost;
+    } else {
+      workingMesh.colors[i * 3] = baseRgb[0] * mBoost;
+      workingMesh.colors[i * 3 + 1] = baseRgb[1] * mBoost;
+      workingMesh.colors[i * 3 + 2] = baseRgb[2] * mBoost;
+    }
   }
 
   const triResult = triangulateQuadMesh(workingMesh, {
@@ -1413,6 +1517,28 @@ export function generateQuadProceduralBody(
     const vCountN = nwArr.length;
     for (let i = 0; i < vCountN; i++) {
       const w = nwArr[i] * nt;
+      if (w <= 0.005) continue;
+      const o = i * 3;
+      const nx = nrm[o] * (1 - w) + bn[o] * w;
+      const ny = nrm[o + 1] * (1 - w) + bn[o + 1] * w;
+      const nz = nrm[o + 2] * (1 - w) + bn[o + 2] * w;
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (len > 1e-6) {
+        nrm[o] = nx / len;
+        nrm[o + 1] = ny / len;
+        nrm[o + 2] = nz / len;
+      }
+    }
+  }
+
+  // 4c. Blend analytic C² SDF normals onto projected foot & toe vertices
+  if (footSdfRes && footSdfRes.projectedVertexCount > 0) {
+    const nrm = finalMesh.normals;
+    const bn = footSdfRes.bakedNormals;
+    const nwArr = footSdfRes.normalWeights;
+    const vCountN = nwArr.length;
+    for (let i = 0; i < vCountN; i++) {
+      const w = nwArr[i];
       if (w <= 0.005) continue;
       const o = i * 3;
       const nx = nrm[o] * (1 - w) + bn[o] * w;
@@ -1518,8 +1644,9 @@ export function generateQuadProceduralBody(
           bakeMs: v21Res.bakeMs,
           projectedVertexCount: v21Res.projectedVertexCount,
           meanResidualError: v21Res.meanResidualError,
+          maxSymErrMm: v21Res.maxSymErrMm,
         }
-      : { enabled: false, bakeMs: 0, projectedVertexCount: 0, meanResidualError: 0 },
+      : { enabled: false, bakeMs: 0, projectedVertexCount: 0, meanResidualError: 0, maxSymErrMm: 0 },
     landmarks,
     warnings,
     stats: {

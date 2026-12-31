@@ -49,8 +49,8 @@ import {
   validateMesh,
   verifyQuadCorrespondence,
   verifyVertexCorrespondence,
-} from '../src/engine/index.ts';
-import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer.ts';
+} from '../src/engine/index';
+import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer';
 import * as THREE from 'three';
 import {
   assembleCharacterWardrobe,
@@ -72,17 +72,17 @@ import {
   stripAllClothing,
   stripAllWardrobe,
   WARDROBE_PRESETS,
-} from '../src/engine/index.ts';
+} from '../src/engine/index';
 import {
   SKIN_PROFILES,
   SkinProfileId,
   applyTriplanarSkinShader,
   computeAnatomicalSkinColors,
   createProceduralSkinTextures,
-} from '../src/engine/renderer/skinLayer.ts';
-import { sanitizeSkinPbrParams } from '../src/components/foundry/useSharedSkinParams.ts';
-import { INITIAL_STATE } from '../src/data/initialState.ts';
-import { RPG_PRESETS } from '../src/data/presets.ts';
+} from '../src/engine/renderer/skinLayer';
+import { sanitizeSkinPbrParams } from '../src/components/foundry/useSharedSkinParams';
+import { INITIAL_STATE } from '../src/data/initialState';
+import { RPG_PRESETS } from '../src/data/presets';
 
 describe('Foundational Geometry Utilities', () => {
   it('generates elliptical cross-sections with exact vertex count and radius bounds', () => {
@@ -636,7 +636,7 @@ describe('Milestone 02: Full-Body Anatomy Presets, LODs & Dimorphism', () => {
   });
 
   it('produces reproducible non-empty offline QA visual captures via software Z-buffer renderer', async () => {
-    const { runOfflineQaCaptures } = await import('../scripts/qaCapture.ts');
+    const { runOfflineQaCaptures } = await import('../scripts/qaCapture');
     const qa = runOfflineQaCaptures({ width: 140, height: 180 });
     assert.equal(qa.hasBrowserBinary, false);
     assert.equal(qa.visualApprovalStatus, 'pending-browser-or-human-review');
@@ -1227,6 +1227,9 @@ describe('Milestone 04.2: Pure-Quad Anatomy Engine, Adapter & LODs', () => {
     assert.equal(on.quadAudit.inconsistentOrientationEdgeCount, 0);
     assert.equal(on.quadAudit.eulerCharacteristic, 2);
     assert.equal(on.quadAudit.degenerateQuadCount, 0);
+    assert.ok(on.quadAudit.volumeLitres > 25 && on.quadAudit.volumeLitres < 120);
+    assert.ok((on.v21Metrics?.maxSymErrMm ?? 99) < 0.01, `Expected <0.01mm symmetry error, got ${on.v21Metrics?.maxSymErrMm}`);
+    assert.ok(on.quadMesh.sculptLockIds && on.quadMesh.sculptLockIds.length === on.quadMesh.regionIds.length);
     assert.equal(verifyQuadCorrespondence(off.quadMesh, on.quadMesh).matches, true);
 
     let maxHeadDelta = 0;
@@ -1334,7 +1337,7 @@ describe('Procedural PBR Skin Layer', () => {
         uniforms: {} as Record<string, { value: unknown }>,
         vertexShader: THREE.ShaderLib.physical.vertexShader,
         fragmentShader: THREE.ShaderLib.physical.fragmentShader,
-      };
+      } as unknown as THREE.WebGLProgramParametersWithUniforms;
       mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
 
       assert.ok(shader.uniforms.uSkinMicroMap);
@@ -1461,7 +1464,7 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
         res.mesh.positions,
         skin.skinIndices,
         skin.skinWeights,
-        built.skeleton.boneMatrices
+        built.skeleton.boneMatrices!
       );
 
       let maxHandDelta = 0;
@@ -1559,12 +1562,15 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
     assert.ok(foundrySrc.includes("activeMode === 'voxel' && ("));
   });
 
-  it('generates finite rigged procedural hair meshes across all stylized hairstyles', () => {
+  it('generates finite rigged procedural hair meshes with smooth multi-strand geometry & anisotropy across all styles', () => {
     const res = generateQuadProceduralBody({
       presetId: 'feminine-average',
       lodProfile: 'npc-low',
     });
     const lms = res.landmarks!;
+
+    const vertCounts = new Map<string, number>();
+    const minYs = new Map<string, number>();
 
     for (const style of PROCEDURAL_HAIR_STYLES) {
       const piece = generateProceduralHair(
@@ -1580,8 +1586,17 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
       }
       assert.ok(piece, `Expected geometry for hair style ${style.id}`);
       const vc = piece!.mesh.positions.length / 3;
-      assert.ok(vc > 60 && piece!.mesh.indices.length > 60);
+      const tc = piece!.mesh.indices.length / 3;
+      vertCounts.set(style.id, vc);
+      minYs.set(style.id, piece!.mesh.bounds.min[1]);
+
+      assert.ok(vc > 350, `Expected high-detail sculpted locks for ${style.id}, got ${vc} verts`);
+      assert.ok(tc > 500, `Expected rich triangulated locks for ${style.id}, got ${tc} tris`);
       assert.ok(piece!.mesh.positions.every((v) => Number.isFinite(v)));
+      assert.ok(piece!.mesh.normals.every((v) => Number.isFinite(v)));
+      assert.ok(piece!.mesh.uvs.every((v) => Number.isFinite(v)));
+      assert.ok((piece!.anisotropy ?? 0) > 0.5, `Expected anisotropic hair spec on ${style.id}`);
+      assert.ok((piece!.sheen ?? 0) > 0.2, `Expected physical sheen on ${style.id}`);
 
       for (let v = 0; v < vc; v++) {
         let sum = 0;
@@ -1600,6 +1615,17 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
         assert.ok(Math.abs(sum - 1) < 1e-4, `Hair vertex ${v} weight sum ${sum}`);
       }
     }
+
+    // Long-flowing and ponytail should drape lower than short-crop
+    assert.ok(
+      minYs.get('long-flowing')! < minYs.get('bob-waves')! &&
+        minYs.get('bob-waves')! < minYs.get('short-crop')!,
+      'Expected distinct vertical hair drape hierarchy across styles'
+    );
+    assert.ok(
+      minYs.get('ponytail')! < minYs.get('short-crop')!,
+      'Expected ponytail waterfall to descend below short-crop'
+    );
   });
 
   it('assembles conformal clothing shells with boundary-safe anti-clip skin masking on M & F bodies', () => {
@@ -1645,7 +1671,7 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
 
   it('rasterizes an 8-direction transparent spritesheet & valid Godot 4 SpriteFrames .tres', () => {
     const res = generateQuadProceduralBody({
-      presetId: 'masculine-muscular',
+      presetId: 'masculine-athletic',
       lodProfile: 'npc-low',
     });
     const lms = res.landmarks!;
