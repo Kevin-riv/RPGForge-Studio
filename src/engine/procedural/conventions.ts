@@ -26,6 +26,8 @@ export const LANDMARK_SPECS = [
   { id: 'chest', label: 'Chest', side: 'center', parentId: 'spine' },
   { id: 'neck', label: 'Neck', side: 'center', parentId: 'chest' },
   { id: 'head', label: 'Head', side: 'center', parentId: 'neck' },
+  { id: 'lip_upper', label: 'Lip Upper', side: 'center', parentId: 'head' },
+  { id: 'lip_lower', label: 'Lip Lower', side: 'center', parentId: 'head' },
   { id: 'clavicle_L', label: 'Clavicle L', side: 'left', parentId: 'chest' },
   { id: 'clavicle_R', label: 'Clavicle R', side: 'right', parentId: 'chest' },
   { id: 'shoulder_L', label: 'Shoulder L', side: 'left', parentId: 'clavicle_L' },

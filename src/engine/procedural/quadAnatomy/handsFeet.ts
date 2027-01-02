@@ -269,13 +269,14 @@ export function buildArmAndHand(args: {
   const armLen = armLength;
 
   // Map regionIds: 5 = Shoulder, 6 = Upper Arm, 7 = Forearm, 8 = Hand
-  // Ring 0 starts with pure socket-aligned flare (low hBlend) so bridge quads never skew/twist.
+  // Ring 0 sits forward of the inferior axilla along T so no vertex ever folds backward,
+  // blending monotonically from the vertical shoulder socket into the rounded deltoid & upper arm.
   const armSpecs: Array<[number, number, number, number, number, number]> = [
-    [0.044, rBase * 1.15, rBase * 1.14,  0.002, 5, 0.24],
-    [0.112, rBase * 1.09, rBase * 1.08,  0.000, 5, 0.56],
-    [0.195, rBase * 1.01, rBase * 1.00, -0.003, 5, 0.82],
-    [0.310, rBase * 0.94, rBase * 0.93, -0.007, 6, 0.96],
-    [0.440, rBase * 0.84, rBase * 0.84, -0.011, 6, 1.00],
+    [0.082, rBase * 1.12, rBase * 1.10,  0.001, 5, 0.36],
+    [0.158, rBase * 1.07, rBase * 1.05, -0.001, 5, 0.68],
+    [0.245, rBase * 1.00, rBase * 0.99, -0.004, 5, 0.88],
+    [0.340, rBase * 0.94, rBase * 0.93, -0.008, 6, 0.98],
+    [0.445, rBase * 0.84, rBase * 0.84, -0.011, 6, 1.00],
     [0.530, rBase * 0.79, rBase * 0.81, -0.014, 7, 1.00],
     [0.640, rBase * 0.83, rBase * 0.86, -0.004, 7, 1.00],
     [0.770, rBase * 0.67, rBase * 0.71,  0.008, 7, 1.00],
@@ -289,9 +290,9 @@ export function buildArmAndHand(args: {
   let prevLoop = loop0Aligned;
   for (let r = 0; r < armSpecs.length; r++) {
     const [t, r1, r2, zC, regionId, hBlend] = armSpecs[r];
-    // Smoothly keep the superior deltoid cap flush with the clavicle (no overhanging lip)
+    // Smoothly keep the superior deltoid cap flush with the acromion
     // while giving the inferior axilla floor a clean outward arc off the lateral ribcage.
-    const latPush = r === 0 ? 0.004 * sH : r === 1 ? 0.004 * sH : 0;
+    const latPush = r === 0 ? 0.006 * sH : r === 1 ? 0.004 * sH : 0;
     const px = cx0 + T[0] * (t * armLen) + side * latPush;
     const py = cy0 + T[1] * (t * armLen);
     const pz = cz0 + T[2] * (t * armLen) + zC * sH;
@@ -427,11 +428,21 @@ export function buildArmAndHand(args: {
       const radialU2 = side * u2;
       let extraT = 0;
       let extraDist = 0;
+      // v31.12 palm sculpt: thenar & hypothenar pads + subtle cupped palm hollow (u1 < 0)
       if (u1 < 0 && ringIdx >= 1 && ringIdx <= 2) {
-        if (radialU2 > 0.25) extraT -= 0.005 * sH * (radialU2 - 0.25);
-        if (radialU2 < -0.35) extraT -= 0.003 * sH * (-radialU2 - 0.35);
+        if (radialU2 > 0.22) extraT -= 0.0062 * sH * (radialU2 - 0.22);
+        if (radialU2 < -0.30) extraT -= 0.0040 * sH * (-radialU2 - 0.30);
+        const cupMask = Math.exp(-Math.pow((radialU2 + 0.05) / 0.42, 2));
+        extraT += 0.0022 * sH * cupMask;
       }
-      if (ringIdx === 3) extraDist = (0.006 * (1 - radialU2 * radialU2) + 0.003 * radialU2) * sH;
+      // Subtle dorsal metacarpal knuckle domes & anatomical transverse arch on P3
+      if (ringIdx === 3) {
+        extraDist = (0.0062 * (1 - radialU2 * radialU2) + 0.0030 * radialU2) * sH;
+        if (u1 > 0.25) {
+          const knWave = 0.5 + 0.5 * Math.cos((radialU2 + 0.72) * Math.PI * 2.1);
+          extraT += 0.0018 * sH * knWave * (1 - 0.35 * radialU2 * radialU2);
+        }
+      }
       return [
         pX + e1[0] * (u1 * palmT * tScale + extraT) + e2[0] * (u2 * palmW * wScale) + T[0] * extraDist,
         pY + e1[1] * (u1 * palmT * tScale + extraT) + e2[1] * (u2 * palmW * wScale) + T[1] * extraDist,
@@ -522,9 +533,7 @@ export function buildArmAndHand(args: {
     // Thumb opposition port (fixed loop order)
     const tC0 = side === 1 ? 11 : 24;
     const rawThumbLoop = rectBoundaryLoop(palmRings, 0, 2, tC0, tC0 + 2, 26);
-    const thumbLoopAligned = side === 1
-      ? rotateLoopFixed(rawThumbLoop, 5)
-      : rotateLoopFixed(rawThumbLoop, 1);
+    const thumbLoopAligned = rotateLoopFixed(rawThumbLoop, 5);
     const cAmt = 0.08 + handFoot.fingerCurl * 0.58;
     const spAmt = 0.35 + handFoot.fingerSpread * 1.1;
     const opp = 0.25 + handFoot.thumbOpposition * 0.45;
@@ -535,10 +544,11 @@ export function buildArmAndHand(args: {
       T[1] * 0.62 - e1[1] * (0.14 + 0.24 * opp) + e2[1] * 0.78 * side,
       T[2] * 0.62 - e1[2] * (0.14 + 0.24 * opp) + e2[2] * 0.78 * side,
     ];
+    // Preserve right-handed cross(dLat, dDir) dorsal mirror across side = +1 / -1
     const tLat: [number, number, number] = [
-      e1[0] * 0.5 + e2[0] * 0.5 * side,
-      e1[1] * 0.5 + e2[1] * 0.5 * side,
-      e1[2] * 0.5 + e2[2] * 0.5 * side,
+      side * e1[0] * 0.5 + e2[0] * 0.5,
+      side * e1[1] * 0.5 + e2[1] * 0.5,
+      side * e1[2] * 0.5 + e2[2] * 0.5,
     ];
     extrudeOctagonalDigit(
       cage,
@@ -691,15 +701,18 @@ export function buildPerinealBridge(args: {
   P[6] = [bottomRow[17], bottomRow[16], bottomRow[15]];
   const zPub = cage.getPosition(bottomRow[0]).z;
   const zClf = cage.getPosition(bottomRow[16]).z;
-  const bridgeW = 0.011 * sH;
+  const bridgeW = 0.014 * sH;
 
   for (let r = 1; r <= 5; r++) {
     const t = r / 6;
+    const arch = Math.sin(t * Math.PI);
     const zPos = zPub + (zClf - zPub) * t;
-    const yDip = yCrotch - Math.sin(t * Math.PI) * 0.024 * sH;
-    P[r][0] = cage.addVertex(-bridgeW, yDip, zPos, 4, 0, [0.49, 0.45]);
-    P[r][1] = cage.addVertex(0, yDip - 0.005 * sH, zPos, 4, 0, [0.5, 0.45]);
-    P[r][2] = cage.addVertex(bridgeW, yDip, zPos, 4, 0, [0.51, 0.45]);
+    // Gentle rounded U-shaped saddle (no downward hanging V-keel or sharp edge shelf)
+    const yCenter = yCrotch - arch * 0.016 * sH;
+    const ySide = yCenter - arch * 0.0042 * sH;
+    P[r][0] = cage.addVertex(-bridgeW, ySide, zPos, 4, 0, [0.49, 0.45]);
+    P[r][1] = cage.addVertex(0, yCenter, zPos, 4, 0, [0.5, 0.45]);
+    P[r][2] = cage.addVertex(bridgeW, ySide, zPos, 4, 0, [0.51, 0.45]);
   }
   for (let r = 0; r < 6; r++) {
     for (let c = 0; c < 2; c++) {
@@ -803,12 +816,12 @@ export function buildLegAndHeelFoot(args: {
       let vx = cx + dirSign * Math.sin(ang) * rx;
       let vz = cz + Math.cos(ang) * rz;
       let vy = ry;
-      // Softly round outer hip-to-thigh silhouette & lift medial inguinal arch
+      // Softly round outer hip-to-thigh silhouette & align inner thigh smoothly to perineal U-arch
       if (r === 0 || r === 1) {
         const latProj = dirSign * Math.sin(ang) * side;
         if (latProj < -0.35) {
-          vx *= r === 0 ? 0.86 : 0.94;
-          if (r === 0) vy += 0.008 * (-latProj - 0.35) * sH;
+          vx *= r === 0 ? 0.94 : 0.96;
+          if (r === 0) vy += 0.004 * (-latProj - 0.35) * sH;
         } else if (latProj > 0.35 && r === 0) {
           vx += side * 0.006 * (latProj - 0.35) * sH;
         }
@@ -825,8 +838,9 @@ export function buildLegAndHeelFoot(args: {
           vy += 0.004 * sH;
         }
       }
-      if (side === 1 && vx < 0.005 * sH) vx = 0.005 * sH;
-      if (side === -1 && vx > -0.005 * sH) vx = -0.005 * sH;
+      const innerMinX = (r === 0 ? 0.0095 : r === 1 ? 0.0075 : 0.005) * sH;
+      if (side === 1 && vx < innerMinX) vx = innerMinX;
+      if (side === -1 && vx > -innerMinX) vx = -innerMinX;
       nextLoop.push(
         cage.addVertex(vx, vy, vz, regionId, 0, [side === 1 ? 0.62 : 0.38, 0.42 - r * 0.04])
       );

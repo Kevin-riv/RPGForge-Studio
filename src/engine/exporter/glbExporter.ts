@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { AnatomicalLandmark, MeshData } from '../types';
-import { computeHumanoidSkinWeights, SkinningData } from '../procedural/skinning';
+import {
+  BONE_INDEX_BY_ID,
+  computeHumanoidSkinWeights,
+  SkinningData,
+} from '../procedural/skinning';
 import {
   buildCoreHumanoidAnimationClips,
   buildThreeSkeletonFromLandmarks,
@@ -16,12 +20,29 @@ import {
   SkinPbrParams,
 } from '../renderer/skinLayer';
 import { AssembledWardrobeBundle } from '../procedural/wardrobe/clothingGenerator';
+import {
+  buildEyeAndLashGlbParts,
+  createBakedEyeCanvasTexture,
+  HeadFrameMetrics,
+} from '../procedural/quadAnatomy/faceLab';
+import { BodyPhysicsParams, EarParams, FaceLabParams } from '../procedural/quadAnatomy/params';
+import {
+  DEFAULT_LIVELY_BODY_PHYSICS,
+  injectVrmcSpringBoneIntoGlb,
+  SoftBodyWeightContext,
+} from '../procedural/softBodyPhysics';
 
 export interface GlbExportOptions {
   characterName?: string;
   skinParams?: SkinPbrParams;
   includeAnimations?: boolean;
   wardrobe?: AssembledWardrobeBundle;
+  faceLab?: FaceLabParams;
+  subTags?: ArrayLike<number>;
+  earParams?: EarParams;
+  faceFrame?: HeadFrameMetrics;
+  bodyPhysics?: BodyPhysicsParams;
+  softBodyContext?: SoftBodyWeightContext;
 }
 
 export interface GlbExportResult {
@@ -117,9 +138,15 @@ export async function exportCharacterToGlb(
 
   const wardrobe = options.wardrobe;
   const bodyMesh = wardrobe?.maskedBodyMesh ?? mesh;
-  const skinning = wardrobe?.bodySkinning ?? computeHumanoidSkinWeights(mesh, landmarks);
+  const softBodyCtx = options.softBodyContext
+    ? { ...options.softBodyContext, subTags: options.softBodyContext.subTags ?? options.subTags }
+    : options.subTags
+    ? { sexBlend: 1, chestVolume: 0.56, chestProjection: 0.58, gluteVolume: 0.6, thighVolume: 0.54, subTags: options.subTags }
+    : undefined;
+  const skinning =
+    wardrobe?.bodySkinning ?? computeHumanoidSkinWeights(mesh, landmarks, softBodyCtx);
 
-  const builtSkel = buildThreeSkeletonFromLandmarks(landmarks);
+  const builtSkel = buildThreeSkeletonFromLandmarks(landmarks, mesh, softBodyCtx);
   const rootGroup = new THREE.Group();
   rootGroup.name = charName;
 
@@ -147,6 +174,9 @@ export async function exportCharacterToGlb(
       profileId: skinParams.skinProfile,
       colorHex: skinParams.colorHex,
       luminosity: skinParams.luminosity,
+      nostrilShade: options.faceLab?.nostrilShade,
+      subTags: options.subTags,
+      faceFrame: options.faceFrame,
     });
     geo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinning.skinIndices, 4));
@@ -223,17 +253,107 @@ export async function exportCharacterToGlb(
     meshCount++;
   }
 
+  let eyeTex: THREE.CanvasTexture | null = null;
+  if (options.faceLab && landmarks.length >= 24) {
+    const headIdx = BONE_INDEX_BY_ID.head;
+    const faceParts = buildEyeAndLashGlbParts({
+      mesh,
+      landmarks,
+      subTags: options.subTags,
+      faceLab: options.faceLab,
+      earParams: options.earParams,
+    });
+    eyeTex = createBakedEyeCanvasTexture(options.faceLab.eyeColorHex);
+    const eyeMat = new THREE.MeshStandardMaterial({
+      name: `${charName}_eyes_mat`,
+      color: eyeTex ? 0xffffff : new THREE.Color(options.faceLab.eyeColorHex),
+      map: eyeTex ?? undefined,
+      roughness: 0.12,
+      metalness: 0.04,
+    });
+    const lashMat = new THREE.MeshStandardMaterial({
+      name: `${charName}_lashes_mat`,
+      color: 0x171412,
+      roughness: 0.68,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const browMat = new THREE.MeshStandardMaterial({
+      name: `${charName}_brows_mat`,
+      color: new THREE.Color(options.faceLab.browColorHex),
+      roughness: 0.74,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const earMat = new THREE.MeshStandardMaterial({
+      name: `${charName}_ears_mat`,
+      color: new THREE.Color(skinParams.colorHex),
+      vertexColors: true,
+      roughness: 0.66,
+      metalness: SKIN_MATERIAL_DEFAULTS.metalness,
+      side: THREE.DoubleSide,
+    });
+    const lidMat = new THREE.MeshStandardMaterial({
+      name: `${charName}_lids_mat`,
+      color: new THREE.Color(skinParams.colorHex),
+      vertexColors: true,
+      roughness: 0.64,
+      metalness: SKIN_MATERIAL_DEFAULTS.metalness,
+      side: THREE.DoubleSide,
+    });
+    disposableMats.push(eyeMat, lashMat, browMat, earMat, lidMat);
+
+    for (const part of faceParts) {
+      const g = part.geometry;
+      const vCnt = (g.getAttribute('position') as THREE.BufferAttribute).count;
+      const sIdx = new Uint16Array(vCnt * 4);
+      const sWgt = new Float32Array(vCnt * 4);
+      for (let i = 0; i < vCnt; i++) {
+        sIdx[i * 4] = headIdx;
+        sWgt[i * 4] = 1;
+      }
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sIdx, 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sWgt, 4));
+
+      const partMat =
+        part.kind === 'eye'
+          ? eyeMat
+          : part.kind === 'brow'
+          ? browMat
+          : part.kind === 'ear'
+          ? earMat
+          : part.kind === 'lid'
+          ? lidMat
+          : lashMat;
+      const sm = new THREE.SkinnedMesh(g, partMat);
+      sm.name = `${charName}_${part.name}`;
+      sm.bind(builtSkel.skeleton);
+      rootGroup.add(sm);
+      disposableGeos.push(g);
+
+      totalVertices += vCnt;
+      totalTriangles += g.index ? g.index.count / 3 : vCnt / 3;
+      meshCount++;
+    }
+  }
+
   const clips = includeAnimations ? buildCoreHumanoidAnimationClips(landmarks) : [];
 
   const cleanupReader = ensureBlobArrayBufferFileReader();
   const exporter = new GLTFExporter();
   try {
-    const buffer = (await exporter.parseAsync(rootGroup, {
+    const rawBuffer = (await exporter.parseAsync(rootGroup, {
       binary: true,
       animations: clips,
       onlyVisible: true,
       includeCustomExtensions: false,
     })) as ArrayBuffer;
+
+    const buffer = injectVrmcSpringBoneIntoGlb(
+      rawBuffer,
+      landmarks,
+      options.bodyPhysics ?? DEFAULT_LIVELY_BODY_PHYSICS
+    );
 
     const blob = new Blob([buffer], { type: 'model/gltf-binary' });
     return {
@@ -253,6 +373,7 @@ export async function exportCharacterToGlb(
     builtSkel.skeleton.dispose();
     for (const dg of disposableGeos) dg.dispose();
     for (const dm of disposableMats) dm.dispose();
+    eyeTex?.dispose();
     normalTex?.dispose();
     roughTex?.dispose();
     aoTex?.dispose();

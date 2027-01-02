@@ -198,13 +198,13 @@ function makePresetParams(
     bodyFat: 0.28,
     anatomicalRefinement: 1.0,
     torsoHeight: sex === 'female' ? 0.51 : 0.555,
-    shoulderWidth: sex === 'female' ? 0.375 : 0.445,
-    shoulderSlope: sex === 'female' ? 0.45 : 0.33,
+    shoulderWidth: sex === 'female' ? 0.394 : 0.445,
+    shoulderSlope: sex === 'female' ? 0.34 : 0.33,
     chestWidth: sex === 'female' ? 0.305 : 0.350,
     chestDepth: sex === 'female' ? 0.222 : 0.240,
     waistWidth: sex === 'female' ? 0.225 : 0.285,
     hipWidth: sex === 'female' ? 0.350 : 0.322,
-    neckRadius: sex === 'female' ? 0.048 : 0.056,
+    neckRadius: sex === 'female' ? 0.049 : 0.056,
     armLength: sex === 'female' ? 0.545 : 0.595,
     upperArmThickness: sex === 'female' ? 0.088 : 0.106,
     forearmThickness: sex === 'female' ? 0.074 : 0.088,
@@ -609,8 +609,8 @@ export function sanitizeFullBodyParams(
   const torsoHeightRaw = num('torsoHeight', base.torsoHeight * heightRatio, 0.38, 0.78);
   const legLengthRaw = num('legLength', base.legLength * heightRatio, 0.64, 1.18);
 
-  const nominalNeckH = clamp(0.085 * (totalHeightMetres / 1.76), 0.068, 0.115);
-  const nominalHeadH = clamp(0.222 * (totalHeightMetres / 1.76) * headScale, 0.175, 0.295);
+  const nominalNeckH = clamp(0.082 * (totalHeightMetres / 1.76), 0.066, 0.112);
+  const nominalHeadH = clamp(0.230 * (totalHeightMetres / 1.76) * headScale, 0.180, 0.300);
   const trunkLegBudget = Math.max(1.05, totalHeightMetres - nominalNeckH - nominalHeadH);
   const legRatio = clamp(legLengthRaw / Math.max(0.5, legLengthRaw + torsoHeightRaw), 0.54, 0.69);
 

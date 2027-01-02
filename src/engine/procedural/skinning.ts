@@ -1,10 +1,26 @@
 import { MeshData, AnatomicalLandmark } from '../types';
 import { AnatomicalLandmarkId, LANDMARK_SPECS } from './conventions';
+import {
+  applySoftBodySkinWeights,
+  SOFT_BODY_ACTIVE_BONE_IDS,
+  SoftBodyBoneId,
+  SoftBodyWeightContext,
+} from './softBodyPhysics';
 
 export const BONE_ORDER: readonly AnatomicalLandmarkId[] = LANDMARK_SPECS.map((s) => s.id);
 export const BONE_INDEX_BY_ID: Readonly<Record<AnatomicalLandmarkId, number>> = Object.fromEntries(
   BONE_ORDER.map((id, idx) => [id, idx])
 ) as Readonly<Record<AnatomicalLandmarkId, number>>;
+
+export type ExtendedBoneId = AnatomicalLandmarkId | SoftBodyBoneId;
+
+export const EXTENDED_BONE_ORDER: readonly ExtendedBoneId[] = [
+  ...BONE_ORDER,
+  ...SOFT_BODY_ACTIVE_BONE_IDS,
+];
+export const EXTENDED_BONE_INDEX_BY_ID: Readonly<Record<ExtendedBoneId, number>> = Object.fromEntries(
+  EXTENDED_BONE_ORDER.map((id, idx) => [id, idx])
+) as Readonly<Record<ExtendedBoneId, number>>;
 
 export interface SkinningAudit {
   vertexCount: number;
@@ -12,13 +28,13 @@ export interface SkinningAudit {
   zeroWeightVertexCount: number;
   maxWeightSumError: number;
   maxInfluencesPerVertex: number;
-  boneVertexCoverage: Record<AnatomicalLandmarkId, number>;
+  boneVertexCoverage: Record<ExtendedBoneId, number>;
 }
 
 export interface SkinningData {
   skinIndices: Uint16Array;
   skinWeights: Float32Array;
-  boneOrder: readonly AnatomicalLandmarkId[];
+  boneOrder: readonly ExtendedBoneId[];
   audit: SkinningAudit;
 }
 
@@ -97,7 +113,13 @@ function buildAllowedBonesForVertex(
 
   switch (regionId) {
     case 0: // Head & Cranium
-      if (y > neckY + 0.065) {
+      if (Math.abs(x) < 0.045 && y > neckY + 0.11 && y < neckY + 0.18) {
+        return [
+          BONE_INDEX_BY_ID.head,
+          y > neckY + 0.145 ? BONE_INDEX_BY_ID.lip_upper : BONE_INDEX_BY_ID.lip_lower,
+        ];
+      }
+      if (y > neckY + 0.080) {
         return [BONE_INDEX_BY_ID.head];
       }
       return [BONE_INDEX_BY_ID.head, BONE_INDEX_BY_ID.neck];
@@ -238,6 +260,8 @@ function buildBoneCapsules(landmarks: AnatomicalLandmark[]): {
     addSpec('chest', lerp3(spine, chest, 0.72), lerp3(chest, neck, 0.82), 0.145, 1.12),
     addSpec('neck', lerp3(chest, neck, 0.88), lerp3(neck, head, 0.55), 0.068, 0.96),
     addSpec('head', lerp3(neck, head, 0.62), [head[0], head[1] + 0.12, head[2]], 0.125, 1.25),
+    addSpec('lip_upper', [head[0], head[1] - 0.038, head[2] + 0.056], [head[0], head[1] - 0.032, head[2] + 0.058], 0.022, 1.40),
+    addSpec('lip_lower', [head[0], head[1] - 0.048, head[2] + 0.052], [head[0], head[1] - 0.054, head[2] + 0.048], 0.022, 1.40),
 
     addSpec('clavicle_L', clL, lerp3(clL, shL, 0.88), 0.072, 0.92),
     addSpec('clavicle_R', clR, lerp3(clR, shR, 0.88), 0.072, 0.92),
@@ -270,23 +294,26 @@ function buildBoneCapsules(landmarks: AnatomicalLandmark[]): {
 /**
  * Computes deterministic, watertight-safe glTF `JOINTS_0` (Uint16 × 4) and
  * `WEIGHTS_0` (Float32 × 4) linear-blend skinning attributes bound to the
- * 24-landmark skeleton (`LANDMARK_SPECS` order).
+ * 26-landmark skeleton (`LANDMARK_SPECS` order).
  *
  * Uses anatomical `regionIds` + sagittal side partitioning to prevent cross-gap
  * limb weight leakage (hands near thighs, inner thigh crosstalk) and smooth
- * Gaussian capsule distance weighting across up to 4 influencing bones.
+ * Gaussian capsule distance weighting across up to 4 influencing bones,
+ * plus dedicated spatial 2-bone facial/mouthbag weighting for `lip_lower` (TMJ)
+ * and `lip_upper` (maxilla).
  */
 export function computeHumanoidSkinWeights(
   mesh: MeshData,
-  landmarks: AnatomicalLandmark[]
+  landmarks: AnatomicalLandmark[],
+  softBodyContext?: SoftBodyWeightContext
 ): SkinningData {
   const vCount = mesh.positions.length / 3;
   const skinIndices = new Uint16Array(vCount * 4);
   const skinWeights = new Float32Array(vCount * 4);
 
-  const coverage: Record<AnatomicalLandmarkId, number> = Object.fromEntries(
-    BONE_ORDER.map((id) => [id, 0])
-  ) as Record<AnatomicalLandmarkId, number>;
+  const coverage: Record<ExtendedBoneId, number> = Object.fromEntries(
+    EXTENDED_BONE_ORDER.map((id) => [id, 0])
+  ) as Record<ExtendedBoneId, number>;
 
   if (landmarks.length === 0) {
     for (let i = 0; i < vCount; i++) {
@@ -296,10 +323,10 @@ export function computeHumanoidSkinWeights(
     return {
       skinIndices,
       skinWeights,
-      boneOrder: BONE_ORDER,
+      boneOrder: EXTENDED_BONE_ORDER,
       audit: {
         vertexCount: vCount,
-        boneCount: BONE_ORDER.length,
+        boneCount: EXTENDED_BONE_ORDER.length,
         zeroWeightVertexCount: 0,
         maxWeightSumError: 0,
         maxInfluencesPerVertex: 1,
@@ -311,6 +338,20 @@ export function computeHumanoidSkinWeights(
   const { capsulesByBone, landmarkMap } = buildBoneCapsules(landmarks);
   const pos = mesh.positions;
   const regions = mesh.regionIds;
+
+  const headLm = landmarkMap.get('head') ?? [0, 1.55, 0.015];
+  const neckLm = landmarkMap.get('neck') ?? [0, 1.44, 0];
+  const lipLowerLm = landmarkMap.get('lip_lower');
+  const maxY = mesh.bounds?.max[1] ?? headLm[1] + 0.115;
+  const headH = clamp((maxY - headLm[1]) * 2.0, 0.18, 0.30);
+  const sH = headH / 0.230;
+  const yChin = maxY - headH;
+  const seamY = yChin + headH * 0.240;
+  const tmjPivotZ = lipLowerLm ? lipLowerLm[2] : 0.012 * sH;
+  const smoothstep01 = (e0: number, e1: number, x: number): number => {
+    const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
 
   let zeroWeightVertexCount = 0;
   let maxWeightSumError = 0;
@@ -324,6 +365,73 @@ export function computeHumanoidSkinWeights(
     const py = pos[v * 3 + 1];
     const pz = pos[v * 3 + 2];
     const reg = regions ? regions[v] : 255;
+
+    // Dedicated spatial 2-bone mouth skinning (adapted from Talking Head V3 rig):
+    // Binds lower lip, chin, mandible & anterior lower mouthbag floor to `lip_lower` (TMJ)
+    // with graceful oval commissure corner tapering (`tLipX^1.75`) and upper lip vermilion to
+    // `lip_upper`, while keeping upper face, nose, eyes, and deep pharynx pinned to `head`.
+    if (reg === 0 && py > yChin - 0.018 * sH && py < seamY + 0.042 * sH && pz > tmjPivotZ - 0.02 * sH) {
+      const ax = Math.abs(px);
+      const tLipX = clamp(ax / (0.0255 * sH), 0, 1);
+      const inLipBand = smoothstep01(seamY - 0.032 * sH, seamY - 0.012 * sH, py);
+      const cornerArchTaper = 1.0 - inLipBand * 0.72 * Math.pow(tLipX, 1.85);
+      const mouthCenterY = seamY + 0.0008 * sH;
+      const cornerFeather = 0.0012 * sH + 0.0078 * sH * Math.pow(tLipX, 1.8);
+      const yFade = 1.0 - smoothstep01(mouthCenterY - cornerFeather, mouthCenterY + cornerFeather * 1.15, py);
+      const neckKeep = smoothstep01(neckLm[1] - 0.004 * sH, yChin + 0.010 * sH, py);
+      const zFront = smoothstep01(tmjPivotZ - 0.012 * sH, tmjPivotZ + 0.036 * sH, pz);
+      const xCheek = 1.0 - smoothstep01(0.030 * sH, headH * 0.36, ax);
+      const bagWallKeep =
+        pz < 0.052 * sH && py > seamY - 0.004 * sH
+          ? smoothstep01(0.036 * sH, 0.054 * sH, pz)
+          : 1.0;
+      const wJaw = clamp(
+        yFade * neckKeep * zFront * cornerArchTaper * bagWallKeep * (0.16 + 0.84 * xCheek),
+        0,
+        1
+      );
+
+      const upY =
+        smoothstep01(seamY - 0.0015 * sH, seamY + 0.0055 * sH, py) *
+        (1.0 - smoothstep01(seamY + 0.018 * sH, yChin + headH * 0.352, py));
+      const upX = 1.0 - smoothstep01(0.010 * sH, 0.024 * sH, ax);
+      const upZ = smoothstep01(0.052 * sH, 0.080 * sH, pz);
+      const wUpper = clamp(upY * upX * upZ * 0.88 * (1.0 - wJaw), 0, 1);
+
+      if (wJaw > 0.01 || wUpper > 0.01) {
+        const neckBlend = py < yChin + 0.014 * sH ? (1.0 - smoothstep01(neckLm[1], yChin + 0.014 * sH, py)) * 0.32 : 0;
+        const wOralTotal = (wJaw + wUpper) * (1.0 - neckBlend);
+        const wJ = wJaw * (1.0 - neckBlend);
+        const wU = wUpper * (1.0 - neckBlend);
+        const wH = Math.max(0, 1.0 - neckBlend - wOralTotal);
+
+        const pairs: Array<[number, number]> = [];
+        if (wH > 0.005) pairs.push([BONE_INDEX_BY_ID.head, wH]);
+        if (wJ > 0.005) pairs.push([BONE_INDEX_BY_ID.lip_lower, wJ]);
+        if (wU > 0.005) pairs.push([BONE_INDEX_BY_ID.lip_upper, wU]);
+        if (neckBlend > 0.005) pairs.push([BONE_INDEX_BY_ID.neck, neckBlend]);
+        pairs.sort((a, b) => b[1] - a[1]);
+
+        let sum = 0;
+        const keep = Math.min(4, pairs.length);
+        for (let k = 0; k < keep; k++) sum += pairs[k][1];
+        const base = v * 4;
+        for (let k = 0; k < 4; k++) {
+          if (k < keep && sum > 0) {
+            skinIndices[base + k] = pairs[k][0];
+            skinWeights[base + k] = pairs[k][1] / sum;
+            if (k === 0) coverage[BONE_ORDER[pairs[k][0]]]++;
+          } else {
+            skinIndices[base + k] = 0;
+            skinWeights[base + k] = 0;
+          }
+        }
+        const fSum = skinWeights[base] + skinWeights[base + 1] + skinWeights[base + 2] + skinWeights[base + 3];
+        if (fSum > 0) skinWeights[base] += 1 - fSum;
+        maxInfluencesPerVertex = Math.max(maxInfluencesPerVertex, keep);
+        continue;
+      }
+    }
 
     const allowed = buildAllowedBonesForVertex(reg, px, py, landmarkMap);
     let candCount = 0;
@@ -427,13 +535,34 @@ export function computeHumanoidSkinWeights(
     if (activeCount > maxInfluencesPerVertex) maxInfluencesPerVertex = activeCount;
   }
 
+  // Overlay volume-scaled soft-tissue secondary bone weights (breasts, glutes, upper thighs)
+  const softCoverage = applySoftBodySkinWeights(
+    mesh,
+    landmarks,
+    skinIndices,
+    skinWeights,
+    EXTENDED_BONE_INDEX_BY_ID,
+    softBodyContext
+  );
+  for (const id of SOFT_BODY_ACTIVE_BONE_IDS) {
+    coverage[id] = softCoverage[id];
+  }
+
+  // Re-measure worst weight sum error after soft-tissue overlay
+  for (let v = 0; v < vCount; v++) {
+    const b = v * 4;
+    const sum = skinWeights[b] + skinWeights[b + 1] + skinWeights[b + 2] + skinWeights[b + 3];
+    const err = Math.abs(sum - 1);
+    if (err > maxWeightSumError) maxWeightSumError = err;
+  }
+
   return {
     skinIndices,
     skinWeights,
-    boneOrder: BONE_ORDER,
+    boneOrder: EXTENDED_BONE_ORDER,
     audit: {
       vertexCount: vCount,
-      boneCount: BONE_ORDER.length,
+      boneCount: EXTENDED_BONE_ORDER.length,
       zeroWeightVertexCount,
       maxWeightSumError,
       maxInfluencesPerVertex,

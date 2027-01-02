@@ -1,6 +1,11 @@
 import * as THREE from 'three';
-import { AnatomicalLandmark } from '../types';
+import { AnatomicalLandmark, MeshData } from '../types';
 import { AnatomicalLandmarkId, LANDMARK_SPECS } from './conventions';
+import {
+  computeSoftBodyAnchors,
+  SOFT_BODY_BONE_SPECS,
+  SoftBodyWeightContext,
+} from './softBodyPhysics';
 
 export const CORE_RPG_ANIMATION_NAMES = [
   'Rest (A-Pose)',
@@ -11,6 +16,7 @@ export const CORE_RPG_ANIMATION_NAMES = [
   'Two-Hand Strike',
   'Cast',
   'Block',
+  'Talk',
 ] as const;
 
 export type CoreRpgAnimationName = (typeof CORE_RPG_ANIMATION_NAMES)[number];
@@ -20,36 +26,56 @@ export interface BuiltThreeSkeleton {
   bones: THREE.Bone[];
   skeleton: THREE.Skeleton;
   boneById: Map<AnatomicalLandmarkId, THREE.Bone>;
+  nodeById: Map<string, THREE.Object3D>;
 }
 
 /**
- * Constructs a Three.js `Skeleton` whose bones exactly match `LANDMARK_SPECS` order (0..23),
- * right-handed `+Y`-up / `+Z`-forward coordinates, and parent-relative bind translations.
+ * Constructs a Three.js `Skeleton` whose bones match `EXTENDED_BONE_ORDER` (0..33):
+ * - 0..25: canonical `LANDMARK_SPECS` core humanoid bones
+ * - 26..33: 8 active soft-tissue secondary bones (`bust1/2`, `glute`, `thigh` L/R)
+ * Plus 6 non-skinned tip leaf `Object3D` nodes (`*_end_*`) parented beneath each
+ * terminal spring bone for Verlet length tracking & `VRMC_springBone` 1.0 export.
  */
 export function buildThreeSkeletonFromLandmarks(
-  landmarks: AnatomicalLandmark[]
+  landmarks: AnatomicalLandmark[],
+  mesh?: MeshData,
+  softBodyContext?: SoftBodyWeightContext
 ): BuiltThreeSkeleton {
   const landmarkById = new Map(landmarks.map((l) => [l.id, l]));
   const bones: THREE.Bone[] = [];
   const boneById = new Map<AnatomicalLandmarkId, THREE.Bone>();
+  const nodeById = new Map<string, THREE.Object3D>();
+  const worldPosById = new Map<string, [number, number, number]>();
 
   for (const spec of LANDMARK_SPECS) {
     const bone = new THREE.Bone();
     bone.name = spec.id;
     bones.push(bone);
     boneById.set(spec.id, bone);
+    nodeById.set(spec.id, bone);
   }
+
+  const headPos = landmarkById.get('head')?.position ?? [0, 1.55, 0.015];
+  const neckPos = landmarkById.get('neck')?.position ?? [0, 1.44, 0];
+  const estHeadH = Math.max(0.18, Math.min(0.30, (headPos[1] - neckPos[1]) * 1.95));
+  const estScale = estHeadH / 0.230;
+  const estChinY = headPos[1] - estHeadH * 0.5;
 
   for (let i = 0; i < LANDMARK_SPECS.length; i++) {
     const spec = LANDMARK_SPECS[i];
     const bone = bones[i];
     const lm = landmarkById.get(spec.id);
-    const pos = lm ? lm.position : ([0, 0, 0] as [number, number, number]);
+    let pos = lm ? lm.position : ([0, 0, 0] as [number, number, number]);
+    if (!lm && spec.id === 'lip_upper') {
+      pos = [headPos[0], estChinY + estHeadH * 0.335, 0.056 * estScale];
+    } else if (!lm && spec.id === 'lip_lower') {
+      pos = [headPos[0], estChinY + estHeadH * 0.420, 0.012 * estScale];
+    }
+    worldPosById.set(spec.id, pos);
 
     if (spec.parentId) {
       const parentBone = boneById.get(spec.parentId);
-      const parentLm = landmarkById.get(spec.parentId);
-      const pPos = parentLm ? parentLm.position : ([0, 0, 0] as [number, number, number]);
+      const pPos = worldPosById.get(spec.parentId) ?? ([0, 0, 0] as [number, number, number]);
       bone.position.set(pos[0] - pPos[0], pos[1] - pPos[1], pos[2] - pPos[2]);
       parentBone?.add(bone);
     } else {
@@ -57,6 +83,32 @@ export function buildThreeSkeletonFromLandmarks(
     }
     bone.quaternion.identity();
     bone.scale.set(1, 1, 1);
+  }
+
+  // Append 8 active soft-tissue secondary bones (indices 26..33) + 6 tip leaf nodes
+  const softAnchors = computeSoftBodyAnchors(landmarks, mesh, softBodyContext);
+  for (const spec of SOFT_BODY_BONE_SPECS) {
+    const bone = new THREE.Bone();
+    bone.name = spec.id;
+    const pos = softAnchors.boneWorldPositions[spec.id];
+    const pPos = worldPosById.get(spec.parentId) ?? ([0, 0, 0] as [number, number, number]);
+    bone.position.set(pos[0] - pPos[0], pos[1] - pPos[1], pos[2] - pPos[2]);
+    bone.quaternion.identity();
+    bone.scale.set(1, 1, 1);
+    nodeById.get(spec.parentId)?.add(bone);
+    bones.push(bone);
+    nodeById.set(spec.id, bone);
+    worldPosById.set(spec.id, pos);
+
+    if (spec.tipId) {
+      const tip = new THREE.Object3D();
+      tip.name = spec.tipId;
+      const tPos = softAnchors.tipWorldPositions[spec.tipId];
+      tip.position.set(tPos[0] - pos[0], tPos[1] - pos[1], tPos[2] - pos[2]);
+      bone.add(tip);
+      nodeById.set(spec.tipId, tip);
+      worldPosById.set(spec.tipId, tPos);
+    }
   }
 
   const rootBone = bones[0];
@@ -69,6 +121,7 @@ export function buildThreeSkeletonFromLandmarks(
     bones,
     skeleton,
     boneById,
+    nodeById,
   };
 }
 
@@ -775,6 +828,167 @@ export function buildCoreHumanoidAnimationClips(
     ]),
   ]);
 
+  // 9. Talk (3.2s expressive conversational gesture cycle with hands, head nods & weight shift)
+  const tTalk = [0, 0.8, 1.6, 2.4, 3.2];
+  const talkClip = new THREE.AnimationClip('Talk', 3.2, [
+    vecTrack('pelvis', tTalk, [
+      pelvisAt(0, -0.006, 0),
+      pelvisAt(0.006, -0.008, 0.003),
+      pelvisAt(0, -0.005, 0),
+      pelvisAt(-0.006, -0.008, 0.003),
+      pelvisAt(0, -0.006, 0),
+    ]),
+    quatTrack('spine', tTalk, [
+      [0.02, 0, 0],
+      [0.04, 0.02, 0],
+      [0.015, 0, 0],
+      [0.04, -0.02, 0],
+      [0.02, 0, 0],
+    ]),
+    quatTrack('chest', tTalk, [
+      [-0.02, 0, 0],
+      [-0.04, -0.02, 0],
+      [-0.015, 0, 0],
+      [-0.04, 0.02, 0],
+      [-0.02, 0, 0],
+    ]),
+    quatTrack('neck', tTalk, [
+      [0.01, 0, 0],
+      [0.04, 0.03, 0.01],
+      [-0.01, -0.02, -0.005],
+      [0.045, -0.015, 0.01],
+      [0.01, 0, 0],
+    ]),
+    quatTrack('head', tTalk, [
+      [0.02, 0, 0],
+      [0.08, 0.06, 0.02],
+      [-0.03, -0.04, -0.01],
+      [0.09, -0.03, 0.025],
+      [0.02, 0, 0],
+    ]),
+    // Expressive right arm & hand communicative gesture
+    quatTrack('shoulder_R', tTalk, [
+      [-0.35, 0.12, relaxZ - 0.18],
+      [-0.52, 0.22, relaxZ - 0.28],
+      [-0.30, 0.08, relaxZ - 0.14],
+      [-0.56, 0.26, relaxZ - 0.32],
+      [-0.35, 0.12, relaxZ - 0.18],
+    ]),
+    quatTrack('elbow_R', tTalk, [
+      [-0.85, -0.25, 0.10],
+      [-1.05, -0.38, 0.18],
+      [-0.78, -0.20, 0.08],
+      [-1.10, -0.42, 0.20],
+      [-0.85, -0.25, 0.10],
+    ]),
+    quatTrack('wrist_R', tTalk, [
+      [0.15, 0.25, -0.10],
+      [0.28, 0.42, -0.16],
+      [0.10, 0.18, -0.06],
+      [0.32, 0.46, -0.18],
+      [0.15, 0.25, -0.10],
+    ]),
+    quatTrack('hand_R', tTalk, [
+      [-0.08, 0.10, -0.04],
+      [-0.24, 0.32, -0.14],
+      [-0.06, 0.08, -0.02],
+      [-0.28, 0.36, -0.16],
+      [-0.08, 0.10, -0.04],
+    ]),
+    // Relaxed left arm counterbalance at waist height
+    quatTrack('shoulder_L', tTalk, [
+      [-0.15, -0.08, -relaxZ + 0.10],
+      [-0.24, -0.14, -relaxZ + 0.16],
+      [-0.12, -0.06, -relaxZ + 0.08],
+      [-0.28, -0.16, -relaxZ + 0.18],
+      [-0.15, -0.08, -relaxZ + 0.10],
+    ]),
+    quatTrack('elbow_L', tTalk, [
+      [-0.45, 0.15, -0.06],
+      [-0.62, 0.22, -0.10],
+      [-0.38, 0.12, -0.04],
+      [-0.68, 0.25, -0.12],
+      [-0.45, 0.15, -0.06],
+    ]),
+    quatTrack('wrist_L', tTalk, [
+      [-0.08, -0.16, 0.08],
+      [-0.14, -0.24, 0.12],
+      [-0.06, -0.12, 0.06],
+      [-0.16, -0.26, 0.14],
+      [-0.08, -0.16, 0.08],
+    ]),
+    quatTrack('hand_L', tTalk, [
+      [-0.05, -0.06, 0.03],
+      [-0.10, -0.12, 0.05],
+      [-0.04, -0.05, 0.02],
+      [-0.12, -0.14, 0.06],
+      [-0.05, -0.06, 0.03],
+    ]),
+    quatTrack('hip_L', tTalk, [
+      [-0.03, 0.02, 0.02],
+      [-0.05, 0.03, 0.03],
+      [-0.02, 0.01, 0.01],
+      [-0.04, 0.02, 0.02],
+      [-0.03, 0.02, 0.02],
+    ]),
+    quatTrack('knee_L', tTalk, [
+      [0.06, 0, 0],
+      [0.10, 0, 0],
+      [0.04, 0, 0],
+      [0.08, 0, 0],
+      [0.06, 0, 0],
+    ]),
+    quatTrack('hip_R', tTalk, [
+      [-0.03, -0.02, -0.02],
+      [-0.02, -0.01, -0.01],
+      [-0.04, -0.02, -0.02],
+      [-0.05, -0.03, -0.03],
+      [-0.03, -0.02, -0.02],
+    ]),
+    quatTrack('knee_R', tTalk, [
+      [0.06, 0, 0],
+      [0.04, 0, 0],
+      [0.08, 0, 0],
+      [0.10, 0, 0],
+      [0.06, 0, 0],
+    ]),
+    // Coordinated expressive speech syllables for mandible (lip_lower TMJ) & upper lip
+    quatTrack('lip_lower', [0, 0.16, 0.34, 0.54, 0.76, 0.98, 1.22, 1.44, 1.72, 1.96, 2.18, 2.40, 2.66, 2.92, 3.20], [
+      [0.02, 0, 0],
+      [0.24, 0, 0],
+      [0.08, 0, 0],
+      [0.27, 0, 0],
+      [0.05, 0, 0],
+      [0.21, 0, 0],
+      [0.14, 0, 0],
+      [0.03, 0, 0],
+      [0.26, 0, 0],
+      [0.10, 0, 0],
+      [0.24, 0, 0],
+      [0.06, 0, 0],
+      [0.22, 0, 0],
+      [0.09, 0, 0],
+      [0.02, 0, 0],
+    ]),
+    quatTrack('lip_upper', [0, 0.16, 0.34, 0.54, 0.76, 0.98, 1.22, 1.44, 1.72, 1.96, 2.18, 2.40, 2.66, 2.92, 3.20], [
+      [-0.01, 0, 0],
+      [-0.14, 0, 0],
+      [-0.04, 0, 0],
+      [-0.16, 0, 0],
+      [-0.02, 0, 0],
+      [-0.12, 0, 0],
+      [-0.08, 0, 0],
+      [-0.01, 0, 0],
+      [-0.15, 0, 0],
+      [-0.06, 0, 0],
+      [-0.14, 0, 0],
+      [-0.03, 0, 0],
+      [-0.12, 0, 0],
+      [-0.05, 0, 0],
+      [-0.01, 0, 0],
+    ]),
+  ]);
+
   return [
     restClip,
     idleClip,
@@ -784,5 +998,6 @@ export function buildCoreHumanoidAnimationClips(
     twoHandClip,
     castClip,
     blockClip,
+    talkClip,
   ];
 }

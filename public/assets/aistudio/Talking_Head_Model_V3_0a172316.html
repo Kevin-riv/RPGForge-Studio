@@ -1,0 +1,3716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>C² Head v32 (Step 3.1): Reference-Polished Nose, Ears &amp; Eyes + 2-Bone Talk Rig</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #08090d;
+      color: #eaecef;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+    canvas {
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+
+    /* Top Viewport Toolbar */
+    #ui {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      max-width: fit-content;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      background: rgba(16, 18, 24, 0.90);
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid #2e3240;
+      backdrop-filter: blur(12px);
+      align-items: center;
+      font-size: 12px;
+      z-index: 20;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
+    }
+    .part-badge {
+      background: rgba(11, 114, 133, 0.25);
+      color: #66d9e8;
+      border: 1px solid rgba(102, 217, 232, 0.36);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    .sep {
+      width: 1px;
+      height: 18px;
+      background: #383d4d;
+      margin: 0 3px;
+    }
+    .label {
+      color: #8c93a6;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-right: 2px;
+    }
+    button {
+      background: #232732;
+      color: #dfe4f0;
+      border: 1px solid #3c4252;
+      border-radius: 6px;
+      padding: 5px 10px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 500;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    button:hover { background: #313747; color: #fff; }
+    button.active { background: #3b5bdb; border-color: #748ffc; color: #fff; }
+    button.focus-btn.active { background: #2b8a3e; border-color: #69db7c; color: #fff; }
+    button.quad-btn.active { background: #9c36b5; border-color: #da77f2; color: #fff; }
+    button.dens-btn.active { background: #d9480f; border-color: #ffa94d; color: #fff; }
+    button.cage-btn.active { background: #0b7285; border-color: #66d9e8; color: #fff; }
+    button.bone-btn.active { background: #c2255c; border-color: #f783ac; color: #fff; }
+    button.view-btn.active { background: #5f3dc4; border-color: #b197fc; color: #fff; }
+    button.talk-btn { background: #2b8a3e; border-color: #69db7c; color: #fff; font-weight: 600; }
+    button.talk-btn:hover { background: #37b24d; }
+    button.talk-btn.speaking { background: #c92a2a; border-color: #ff8787; }
+    button.exp-btn { background: #182b22; border-color: #31694a; color: #8ce99a; }
+    button.exp-btn:hover { background: #213e30; border-color: #51cf66; color: #d3f9d8; }
+
+    /* Collapsible Side Panels */
+    .side-panel {
+      position: fixed;
+      top: 68px;
+      right: 12px;
+      width: 312px;
+      max-height: calc(100vh - 90px);
+      overflow-y: auto;
+      background: rgba(16, 18, 24, 0.94);
+      border: 1px solid #2e3240;
+      border-radius: 10px;
+      padding: 12px 14px;
+      backdrop-filter: blur(12px);
+      font-size: 12px;
+      z-index: 18;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+    .side-panel.open { display: flex; }
+
+    .bone-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .bone-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .bone-dot.jaw { background: #3bc9db; box-shadow: 0 0 8px rgba(59, 201, 219, 0.7); }
+    .bone-dot.upper { background: #fcc419; box-shadow: 0 0 8px rgba(252, 196, 25, 0.7); }
+    .bone-dot.tongue { background: #ff8787; box-shadow: 0 0 8px rgba(255, 135, 135, 0.7); }
+
+    .rig-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .rig-row label {
+      display: flex;
+      justify-content: space-between;
+      color: #c2c8d6;
+      font-size: 11px;
+    }
+    .rig-row input[type="range"] {
+      width: 100%;
+      accent-color: #3bc9db;
+      cursor: pointer;
+    }
+    .rig-row.upper-accent input[type="range"] { accent-color: #fcc419; }
+    .rig-row.tongue-accent input[type="range"] { accent-color: #ff8787; }
+
+    .viseme-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+    .viseme-grid button {
+      padding: 4px 5px;
+      font-size: 10.5px;
+      text-align: center;
+    }
+    .talk-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .talk-input {
+      width: 100%;
+      background: #101219;
+      color: #f1f3f9;
+      border: 1px solid #353a4a;
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 11.5px;
+      font-family: inherit;
+      resize: vertical;
+      min-height: 46px;
+    }
+    .talk-input:focus {
+      outline: none;
+      border-color: #66d9e8;
+    }
+    .talk-actions {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+    }
+    .viseme-pill {
+      margin-left: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      color: #66d9e8;
+      background: rgba(11, 114, 133, 0.22);
+      border: 1px solid rgba(102, 217, 232, 0.35);
+      border-radius: 5px;
+      padding: 2px 6px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      color: #f1f3f9;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #2b2f3c;
+    }
+    .audit-section {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #262933;
+    }
+    .audit-section:last-of-type { border-bottom: none; padding-bottom: 0; }
+    .audit-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #74c0fc;
+      margin-bottom: 2px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .audit-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: #c5cad8;
+    }
+    .audit-row span:last-child {
+      color: #f1f3f9;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .status-ok { color: #69db7c !important; font-weight: 600; }
+    .math-box {
+      background: rgba(8, 9, 13, 0.85);
+      border: 1px solid #2c303d;
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.3px;
+      line-height: 1.48;
+      color: #a5d8ff;
+    }
+    #hint {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      color: #8f95a6;
+      font-size: 11px;
+      pointer-events: none;
+      background: rgba(12, 13, 18, 0.78);
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      z-index: 15;
+    }
+    #toast {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: #2b8a3e;
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.2s, transform 0.2s;
+      pointer-events: none;
+      z-index: 99;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 720px) {
+      #ui { padding: 6px 8px; gap: 4px; }
+      button { padding: 5px 8px; font-size: 11px; }
+      .side-panel { width: calc(100vw - 24px); top: auto; bottom: 44px; max-height: 55vh; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Main Head-Only Talking Rig Controls -->
+  <div id="ui">
+    <strong>C² Head v32</strong>
+    <span class="part-badge">Step 3.1: Ref Polish</span>
+    <div class="sep"></div>
+    <button id="btn-persp" class="active" onclick="setView(0.32, 0.04, 0, this)">3/4</button>
+    <button onclick="setView(0.0, 0.0, 1, this)">Front</button>
+    <button onclick="setView(-Math.PI/2, 0.0, 1, this)">Left</button>
+    <button onclick="setView(Math.PI/2, 0.0, 1, this)">Right</button>
+    <div class="sep"></div>
+    <span class="label">Focus:</span>
+    <button class="focus-btn active" onclick="setFocus(0.00, 0.44, null, this)">Head Bust</button>
+    <button class="focus-btn" onclick="setFocus(-0.044, 0.19, 0.22, this)">Mouth Close</button>
+    <button class="focus-btn" onclick="setFocus(-0.044, 0.20, -1.22, this)">Side Lip</button>
+    <button class="focus-btn" onclick="setFocus(0.014, 0.18, 0.26, this)">Eyes / Nose</button>
+    <button class="focus-btn" onclick="setFocus(0.002, 0.21, -1.32, this)">Ear / Profile</button>
+    <div class="sep"></div>
+    <button id="btn-mview" class="view-btn" onclick="toggleMouthView()" title="Inspect full head, cheek cutaway, or isolated mouth bag">View: Full Head</button>
+    <button id="btn-bones" class="bone-btn active" onclick="toggleBones()" title="Show/Hide the 2 mouth bones overlay">Bones: On</button>
+    <button id="btn-quad" class="quad-btn" onclick="toggleQuad()">Quads: Off</button>
+    <button id="btn-cage" class="cage-btn" onclick="toggleCage()">Cage: Off</button>
+    <button class="exp-btn" onclick="exportHeadOBJ('s2')" title="Export pure-quad posed Head + Mouth Bag .OBJ">↓ .OBJ</button>
+    <button class="exp-btn" onclick="exportHeadGLB('s2')" title="Export 2-bone skinned glTF 2.0 Head + Mouth Bag .GLB">↓ .GLB</button>
+    <button id="btn-mat" class="active" onclick="toggleMat()">Mode: Studio Clay</button>
+    <button id="btn-rig" class="active" onclick="toggleRigPanel()">Talk / 2 Bones</button>
+    <button id="btn-audit" onclick="toggleAudit()">Audit</button>
+  </div>
+
+  <!-- Collapsible 2-Bone Mouth Rig & Speech Panel -->
+  <div id="rig-panel" class="side-panel open">
+    <div class="panel-header">
+      <span>2-Bone Talking Mouth Rig</span>
+      <button onclick="resetMouthPose()" style="padding:3px 8px;font-size:11px;">Reset</button>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">
+        <span>Talk / Lip-Sync Speech</span>
+        <span class="viseme-pill" id="cur-viseme">REST</span>
+      </div>
+      <div class="talk-box">
+        <textarea id="talk-text" class="talk-input">Hello! My two mouth bones move smoothly to talk, showing teeth, gums, and a sculpted tongue.</textarea>
+        <div class="talk-actions">
+          <button id="btn-talk" class="talk-btn" onclick="toggleTalk()">▶ Talk</button>
+          <button id="btn-voice" class="active" onclick="toggleVoice()" title="Toggle browser speech synthesis audio">Voice: On</button>
+          <button onclick="runDemoPhrase('wide')" style="font-size:10.5px;">Ah-Ooh-Ee</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title"><span>Quick Mouth &amp; Viseme Poses</span></div>
+      <div class="viseme-grid">
+        <button onclick="setPosePreset('rest')">Rest</button>
+        <button onclick="setPosePreset('aa')">AA (Ah)</button>
+        <button onclick="setPosePreset('ee')">EE</button>
+        <button onclick="setPosePreset('oo')">OO</button>
+        <button onclick="setPosePreset('fv')">F / V</button>
+        <button onclick="setPosePreset('lth')">L / TH</button>
+        <button onclick="setPosePreset('mbp')">M / B / P</button>
+        <button onclick="setPosePreset('wide')" style="border-color:#66d9e8;color:#99e9f2;">Wide Open</button>
+      </div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">
+        <span class="bone-tag"><span class="bone-dot jaw"></span>Bone 1: Lower Jaw (TMJ)</span>
+        <span id="val-jaw-deg" style="color:#66d9e8;font-family:monospace;">0.0°</span>
+      </div>
+      <div class="rig-row">
+        <label><span>Jaw Open (Pitch)</span><span id="val-jaw">0.00</span></label>
+        <input id="sl-jaw" type="range" min="0.00" max="1.00" step="0.01" value="0.00">
+      </div>
+      <div class="rig-row">
+        <label><span>Jaw Side (Yaw)</span><span id="val-jawside">0.00</span></label>
+        <input id="sl-jawside" type="range" min="-1.00" max="1.00" step="0.01" value="0.00">
+      </div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">
+        <span class="bone-tag"><span class="bone-dot upper"></span>Bone 2: Upper Lip (Maxilla)</span>
+        <span id="val-upper-deg" style="color:#ffd43b;font-family:monospace;">0.0°</span>
+      </div>
+      <div class="rig-row upper-accent">
+        <label><span>Upper Lip Lift / Flare</span><span id="val-upper">0.00</span></label>
+        <input id="sl-upper" type="range" min="-0.25" max="1.00" step="0.01" value="0.00">
+      </div>
+      <div class="rig-row upper-accent">
+        <label><span>Lip Shape (Wide ↔ OO)</span><span id="val-round">0.00</span></label>
+        <input id="sl-round" type="range" min="-0.50" max="1.00" step="0.01" value="0.00">
+      </div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">
+        <span class="bone-tag"><span class="bone-dot tongue"></span>Inner Oral Articulation</span>
+      </div>
+      <div class="rig-row tongue-accent">
+        <label><span>Tongue Tip Lift</span><span id="val-tongue">0.00</span></label>
+        <input id="sl-tongue" type="range" min="0.00" max="1.00" step="0.01" value="0.00">
+      </div>
+    </div>
+  </div>
+
+  <!-- Collapsible Head-Only Topology & Parity Audit Panel -->
+  <div id="audit-panel" class="side-panel">
+    <div class="panel-header">
+      <span>Head Sculpt &amp; 2-Bone Audit</span>
+      <span id="live-fps" style="font-size:11px;color:#69db7c;font-family:monospace;">60 fps</span>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">2-Bone Rig &amp; Inner Mouth Bag</div>
+      <div class="audit-row"><span>Bone 1 (LowerJaw TMJ)</span><span class="status-ok">(0, 1.645, 0.022) m</span></div>
+      <div class="audit-row"><span>Bone 2 (UpperLip Root)</span><span class="status-ok">(0, 1.626, 0.064) m</span></div>
+      <div class="audit-row"><span>Dental Arches</span><span class="status-ok">28 Teeth + Gums</span></div>
+      <div class="audit-row"><span>Oral Cavity</span><span class="status-ok">Palate, Uvula &amp; Tongue</span></div>
+      <div class="audit-row"><span>GLB Export Skin</span><span class="status-ok">glTF 2.0 2-Bone Rig</span></div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">
+        <span>Stage 1 Head + Mouth Bag Cage</span>
+        <button onclick="auditStage1()" style="padding:2px 7px;font-size:10px;">Build / Check</button>
+      </div>
+      <div class="audit-row"><span>Topology (V / E / F)</span><span id="aud-s1-vef">Lazy (Click Cage)</span></div>
+      <div class="audit-row"><span>Euler χ = V − E + F</span><span id="aud-s1-euler">—</span></div>
+      <div class="audit-row"><span>Open / NonMan / Flip</span><span id="aud-s1-health">—</span></div>
+      <div class="audit-row"><span>X-Sym Err / Build ms</span><span id="aud-s1-sym">—</span></div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">
+        <span>Stage 2 (1× Catmull-Clark)</span>
+        <button onclick="auditStage2()" style="padding:2px 7px;font-size:10px;">SubD / Check</button>
+      </div>
+      <div class="audit-row"><span>Topology (V / E / F)</span><span id="aud-s2-vef">Lazy (Click S2)</span></div>
+      <div class="audit-row"><span>χ / Open / NonMan / Flip</span><span id="aud-s2-health">—</span></div>
+      <div class="audit-row"><span>Volume / SDF Mean Err</span><span id="aud-s2-vol">—</span></div>
+      <div class="audit-row"><span>Sym Err / Build ms</span><span id="aud-s2-sym">—</span></div>
+      <div style="display:flex;gap:5px;margin-top:4px;">
+        <button class="exp-btn" onclick="exportHeadOBJ('s2')" style="flex:1;padding:4px 6px;font-size:10.5px;">.OBJ (Posed Quads)</button>
+        <button class="exp-btn" onclick="exportHeadGLB('s2')" style="flex:1;padding:4px 6px;font-size:10.5px;">.GLB (2-Bone Rig)</button>
+      </div>
+    </div>
+
+    <div class="audit-section">
+      <div class="audit-title">Head Talking Rig Roadmap</div>
+      <div class="math-box">
+[Done] Step 1: Isolated v31.12 head +<br>
+       sculptural neck bust &amp; Face Lab cage.<br>
+[Done] Step 2: Inner mouth bag (palate,<br>
+       uvula, 28 teeth, gums, tongue) +<br>
+       2 talking bones &amp; rigged .GLB export.<br>
+[Done] Step 3: Realistic eyelids (tarsal<br>
+       rims &amp; caruncle), sculpted nose +<br>
+       angled nostrils, full anatomical ear!
+      </div>
+    </div>
+  </div>
+
+  <div id="hint">Drag to orbit • Scroll/Pinch to zoom • Click ▶ Talk or Wide Open • Switch View to Cheek Cut / Mouth Bag to inspect teeth &amp; tongue</div>
+  <div id="toast">Ready</div>
+  <canvas id="gl"></canvas>
+
+<script>
+// =========================================================================
+// 1. SHARED HEAD & 2-BONE RIG CONSTANTS (1:1 PARITY WITH v31.12)
+// =========================================================================
+const HEAD_ORIGIN = [0.0, 1.671, 0.008];
+// Bone pivots in head-local space (hp = pWorld - HEAD_ORIGIN)
+const JAW_PIVOT_L   = [0.0, -0.026, 0.014]; // Bone 1: TMJ condyle hinge
+const JAW_TIP_L     = [0.0, -0.094, 0.072]; // Bone 1: Chin / Lower lip tail
+const UPPER_PIVOT_L = [0.0, -0.045, 0.056]; // Bone 2: Maxilla / Subnasale root
+const UPPER_TIP_L   = [0.0, -0.0626, 0.088]; // Bone 2: Upper lip philtrum tail
+
+const JAW_MAX_RAD   = 0.42; // 24.1° anatomical wide-open mandibular rotation
+const JAW_YAW_RAD   = 0.10; // ±5.7° lateral mandibular excursion
+const UPPER_MAX_RAD = 0.28; // 16.0° upper lip levator rotation
+
+// Fullscreen quad vertex shader
+const vs = `#version 300 es
+in vec2 a_pos;
+void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+
+// =========================================================================
+// 2. HEAD-ONLY C2 SDF + 2-BONE TALKING MOUTH + INNER MOUTH BAG SHADER
+// =========================================================================
+const fs = `#version 300 es
+precision highp float;
+
+uniform vec2 u_res;
+uniform vec2 u_rot;
+uniform float u_zoom;
+uniform float u_panY;
+uniform int u_ortho;
+uniform int u_matMode;     // 0 = Portrait Skin, 1 = Silver Sculpt, 2 = Warm Clay, 3 = Zebra Curvature
+uniform int u_quadMode;    // 0 = Off, 1 = Wire + Seams, 2 = Wire Only, 3 = Face Regions
+uniform int u_quadDensity; // 0 = Stage 1 Cage, 1 = Mid, 2 = Stage 2 SubD
+uniform int u_mouthView;   // 0 = Full Head, 1 = Cheek Cutaway, 2 = Isolated Mouth Bag Only
+
+// 2-Bone Talking Rig Uniforms
+uniform float u_jawOpen;    // Bone 1 pitch [0..1]
+uniform float u_jawSide;    // Bone 1 yaw [-1..1]
+uniform float u_upperLift;  // Bone 2 upper lip lift [-0.25..1]
+uniform float u_lipRound;   // Lip width (-0.5 wide EE .. +1.0 rounded OO)
+uniform float u_tongueLift; // Tongue tip articulation [0..1]
+
+out vec4 fragColor;
+
+const vec3 HEAD_ORIGIN = vec3(0.0, 1.671, 0.008);
+const vec3 JAW_PIVOT   = vec3(0.0, -0.026, 0.014);
+const vec3 UPPER_PIVOT = vec3(0.0, -0.045, 0.056);
+
+float sq(float x) { return x * x; }
+
+float sminC2(float a, float b, float k) {
+  float kk = max(k, 1e-5);
+  float h = max(kk - abs(a - b), 0.0) / kk;
+  return min(a, b) - h * h * h * kk * (1.0 / 6.0);
+}
+
+float smaxC2(float a, float b, float k) {
+  return -sminC2(-a, -b, k);
+}
+
+float smoothstepC2(float e0, float e1, float x) {
+  float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+float sdEllipsoid(vec3 p, vec3 r) {
+  float k0 = length(p / r);
+  float k1 = length(p / (r * r));
+  return k0 * (k0 - 1.0) / max(k1, 1e-5);
+}
+
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r1, float r2) {
+  vec3 ba = b - a;
+  float h = clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length((p - a) - ba * h) - mix(r1, r2, h);
+}
+
+// =========================================================================
+// 2-BONE TRANSFORMS (RIGHT-HANDED: +X RIGHT, +Y UP, +Z FORWARD)
+// =========================================================================
+vec3 fwdJawPoint(vec3 restPt) {
+  float a = u_jawOpen * 0.42;
+  float yaw = u_jawSide * 0.10;
+  vec3 rel = restPt - JAW_PIVOT;
+  float ca = cos(a), sa = sin(a);
+  rel.yz = vec2(ca * rel.y - sa * rel.z, sa * rel.y + ca * rel.z);
+  float cy = cos(yaw), sy = sin(yaw);
+  rel.xz = vec2(cy * rel.x - sy * rel.z, sy * rel.x + cy * rel.z);
+  vec3 slide = vec3(0.0, -0.0010 * u_jawOpen, 0.0075 * u_jawOpen);
+  return rel + JAW_PIVOT + slide;
+}
+
+vec3 invJawPoint(vec3 hp) {
+  float a = u_jawOpen * 0.42;
+  float yaw = u_jawSide * 0.10;
+  vec3 slide = vec3(0.0, -0.0010 * u_jawOpen, 0.0075 * u_jawOpen);
+  vec3 rel = hp - JAW_PIVOT - slide;
+  float cy = cos(-yaw), sy = sin(-yaw);
+  rel.xz = vec2(cy * rel.x - sy * rel.z, sy * rel.x + cy * rel.z);
+  float ca = cos(a), sa = sin(a);
+  rel.yz = vec2(ca * rel.y + sa * rel.z, -sa * rel.y + ca * rel.z);
+  return rel + JAW_PIVOT;
+}
+
+// Smooth skinning weight for Bone 1 (LowerJaw) on the outer head shell
+float evalJawSkinWeight(vec3 hp) {
+  float drop = u_jawOpen * 0.024;
+  float yFade    = 1.0 - smoothstepC2(-0.082 - drop * 0.55, -0.024, hp.y);
+  float neckKeep = smoothstepC2(-0.120 - drop, -0.094 - drop * 0.7, hp.y);
+  float zFront   = smoothstepC2(-0.010, 0.038, hp.z);
+  float xCheek   = 1.0 - smoothstepC2(0.032, 0.070, abs(hp.x));
+  return clamp(yFade * neckKeep * zFront * (0.16 + 0.84 * xCheek), 0.0, 1.0);
+}
+
+// =========================================================================
+// ANATOMICAL INNER MOUTH BAG: 28 INDIVIDUAL TEETH, GUMS, PALATE & TONGUE
+// =========================================================================
+// O(1) Analytic horseshoe dental arch (14 sculpted individual teeth per arch!)
+float sdDentalArch(vec3 p, float yGum, float yTip, float rx, float rz, float zBack, bool isUpper) {
+  float zRel = p.z - zBack;
+  float nx = p.x / rx;
+  float nz = max(zRel, 0.0) / rz;
+  float rArch = pow(pow(abs(nx) + 1e-5, 2.35) + pow(nz + 1e-5, 2.35), 1.0 / 2.35);
+  float dRadial = (rArch - 1.0) * min(rx, rz);
+  if (zRel < 0.0) {
+    dRadial = length(vec2(abs(p.x) - rx, zRel));
+  }
+
+  float theta = atan(abs(p.x) / rx, max(zRel, 1e-4) / rz);
+  float slotStep = 0.214; // 7 teeth per quadrant = 14 teeth per arch
+  float uSlot = theta / slotStep;
+  float idx = floor(uSlot);
+  float f = fract(uSlot) - 0.5; // -0.5 = start of tooth, +0.5 = end of tooth
+
+  // Individual tooth anatomical variation (incisors -> pointed canine -> wider molars)
+  float isMolar = smoothstepC2(0.55, 1.15, theta);
+  float isCanine = exp(-sq((idx - 2.0) * 1.8));
+  float radHalf = mix(0.00195, 0.0034, isMolar);
+
+  float arcScale = slotStep * mix(rz, rx, clamp(theta / 1.57, 0.0, 1.0));
+  // Narrower tooth width (0.375 vs 0.435) + tighter rounding creates crisp start/end gaps between every tooth!
+  float dTan = (abs(f) - 0.375) * arcScale;
+
+  float crownH = abs(yGum - yTip) * mix(1.0, 0.80, isMolar);
+  float tipPoint = isCanine * 0.00075 * max(0.0, 1.0 - 2.4 * abs(f));
+  float yTipLocal = isUpper ? (yTip - tipPoint) : (yTip + tipPoint);
+  float yMid = 0.5 * (yGum + yTipLocal);
+  float halfH = 0.5 * crownH;
+  float dVert = abs(p.y - yMid) - halfH;
+
+  // Crisp individual tooth box with clean labial bevel
+  vec3 qT = vec3(abs(dRadial) - radHalf, dTan, dVert);
+  float dTooth = length(max(qT, 0.0)) + min(max(qT.x, max(qT.y, qT.z)), 0.0) - 0.00032;
+
+  // Extra interdental V-groove (embrasure line) at start/end seam of every tooth (|f| -> 0.5), including center incisors!
+  float seamDist = (0.5 - abs(f)) * arcScale;
+  float embrasure = 0.00055 * exp(-sq(seamDist / 0.00055));
+  dTooth += embrasure;
+
+  // Occlusal dimple on premolars & molars
+  float chewFace = isUpper ? smoothstepC2(yTipLocal + 0.0020, yTipLocal - 0.0005, p.y)
+                           : smoothstepC2(yTipLocal - 0.0020, yTipLocal + 0.0005, p.y);
+  dTooth += 0.00065 * isMolar * chewFace * exp(-sq(dRadial / 0.0014)) * exp(-sq(f / 0.25));
+
+  // Terminate cleanly behind 2nd molar (7 teeth per side) AND behind zBack
+  float dCutTheta = (theta - 1.49) * rx;
+  float dCutZ     = -zRel - 0.002;
+  return smaxC2(smaxC2(dTooth, dCutTheta, 0.0008), dCutZ, 0.0008);
+}
+
+// Horseshoe alveolar gum ridge with scalloped festooning around each tooth neck
+float sdGumRidge(vec3 p, float yCenter, float halfH, float rx, float rz, float zBack, bool isUpper) {
+  float zRel = p.z - zBack;
+  float nx = p.x / rx;
+  float nz = max(zRel, 0.0) / rz;
+  float rArch = pow(pow(abs(nx) + 1e-5, 2.35) + pow(nz + 1e-5, 2.35), 1.0 / 2.35);
+  float dRadial = (rArch - 1.0) * min(rx, rz);
+  if (zRel < 0.0) {
+    dRadial = length(vec2(abs(p.x) - rx, zRel));
+  }
+  float theta = atan(abs(p.x) / rx, max(zRel, 1e-4) / rz);
+  float festoon = 0.00055 * cos((theta / 0.214) * 6.283185);
+  float yShift = isUpper ? (yCenter + festoon) : (yCenter - festoon);
+  float radThick = mix(0.0030, 0.0042, smoothstepC2(0.50, 1.15, theta));
+  vec2 qG = vec2(abs(dRadial) - radThick, abs(p.y - yShift) - halfH);
+  float dGum = length(max(qG, 0.0)) + min(max(qG.x, qG.y), 0.0) - 0.0014;
+
+  // Terminate cleanly at zBack AND behind 2nd molar so gums NEVER extend sideways through cheeks!
+  float dCutTheta = (theta - 1.54) * rx;
+  float dCutZ     = -zRel - 0.003;
+  return smaxC2(smaxC2(dGum, dCutTheta, 0.0018), dCutZ, 0.0018);
+}
+
+// Sculpted muscular tongue inside the lower dental arch (with speech tip lift!)
+float sdTongue(vec3 pJaw) {
+  vec3 tp = pJaw;
+  float tipMask = smoothstepC2(0.045, 0.066, tp.z);
+  tp.y -= 0.0085 * u_tongueLift * tipMask;
+  tp.z -= 0.0035 * u_tongueLift * tipMask;
+
+  // Main tongue body + rounded anterior blade + posterior base
+  float dBody = sdEllipsoid(tp - vec3(0.0, -0.0752, 0.0475), vec3(0.0152, 0.0076, 0.0205));
+  float dTip  = sdEllipsoid(tp - vec3(0.0, -0.0738, 0.0595), vec3(0.0112, 0.0046, 0.0088));
+  float dRoot = sdEllipsoid(tp - vec3(0.0, -0.0785, 0.0355), vec3(0.0148, 0.0095, 0.0125));
+  float dT = sminC2(sminC2(dBody, dTip, 0.0065), dRoot, 0.0075);
+
+  // Dorsal median sulcus (natural center groove along top of tongue)
+  float sulcus = exp(-sq(tp.x / 0.0038)) * smoothstepC2(-0.076, -0.068, tp.y) * smoothstepC2(0.036, 0.052, tp.z);
+  dT += 0.0014 * sulcus;
+
+  // Subtle ventral frenulum fold beneath tongue tip
+  float dFren = sdCapsule(tp, vec3(0.0, -0.0765, 0.056), vec3(0.0, -0.0835, 0.060), 0.0018, 0.0022);
+  return sminC2(dT, dFren, 0.0030);
+}
+
+// Evaluates full head + 2-bone talking mouth + inner oral cavity
+// Returns vec2(signedDistance, materialId):
+//   matId: 0.0 = Skin/Lips, 1.0 = Eyeball, 2.0 = Inner Mouth / Gums / Palate / Uvula, 3.0 = Teeth, 4.0 = Tongue
+vec2 evalHeadScene(vec3 pWorld) {
+  vec3 hp = pWorld - HEAD_ORIGIN;
+  vec3 hpJaw = invJawPoint(hp);
+
+  // Smooth lip & jaw opening parameters
+  float openAmt = clamp(u_jawOpen * 1.10 + max(u_upperLift, 0.0) * 0.45, 0.0, 1.25);
+  float cavityActive = smoothstepC2(0.004, 0.075, openAmt);
+  if (u_mouthView == 2) cavityActive = 1.0;
+
+  // Dynamic mouth width & commissure (corners smoothly bridge Bone 1 & Bone 2!)
+  float roundPos = max(u_lipRound, 0.0);
+  float widePos  = max(-u_lipRound, 0.0);
+  float mouthHalfW = 0.0252 * (1.0 - 0.25 * roundPos - 0.10 * u_jawOpen) * (1.0 + 0.16 * widePos);
+  float lowerHalfW = mouthHalfW * 0.935;
+
+  vec3 lowerCenter = fwdJawPoint(vec3(0.0, -0.0722, 0.0861));
+  lowerCenter.z += 0.0048 * roundPos;
+
+  float upperLiftDy = 0.0086 * u_upperLift;
+  float upperLiftDz = 0.0026 * max(u_upperLift, 0.0) + 0.0048 * roundPos;
+
+  float yCorner = -0.0680 - 0.0082 * u_jawOpen + 0.0020 * u_upperLift + 0.0022 * widePos;
+  float zCorner =  0.0846 - 1.75 * mouthHalfW * mouthHalfW - 0.0042 * u_jawOpen + 0.0036 * roundPos;
+
+  // Dynamic Upper & Lower Lip Curves (1:1 identical to v31.12 at rest!)
+  float cxU = clamp(hp.x, -mouthHalfW, mouthHalfW);
+  float tU  = abs(cxU) / mouthHalfW;
+  float cupidBow = 0.0024 * exp(-sq((abs(cxU) - 0.0072) / 0.0050)) - 0.0012 * exp(-sq(cxU / 0.0044));
+  float upperY = mix(-0.0626 + cupidBow + upperLiftDy, yCorner + 0.0005, tU * tU);
+  float upperZ = mix(0.0846 + 0.0028 * exp(-sq(cxU / 0.0120)) + upperLiftDz, zCorner, tU * tU);
+  float upperR = mix(0.0064, 0.0020, tU * tU);
+  float dUpperLip = length(vec3(hp.x - cxU, (hp.y - upperY) * 1.04, (hp.z - upperZ) * 0.90)) - upperR;
+
+  float xShiftL = lowerCenter.x * (1.0 - tU * tU);
+  float cxL = clamp(hp.x - xShiftL, -lowerHalfW, lowerHalfW);
+  float tL  = abs(cxL) / lowerHalfW;
+  float lowerY = mix(lowerCenter.y, yCorner - 0.0004, pow(tL + 1e-5, 1.85));
+  float lowerZ = mix(lowerCenter.z - 0.0025 + 0.0025 * exp(-sq(cxL / 0.0145)), zCorner, tL * tL);
+  float lowerR = mix(0.0074, 0.0020, tL * tL);
+  float dLowerLip = length(vec3((hp.x - xShiftL) - cxL, (hp.y - lowerY) * 1.06, (hp.z - lowerZ) * 0.90)) - lowerR;
+
+  // Inner Oral Cavity / Mouth Bag Volume (100% original inside mouth, zero side-slit outside corners!)
+  float yOpenTop = mix(-0.0658 + upperLiftDy * 0.95, yCorner, tU * tU);
+  float yOpenBot = mix(lowerCenter.y + 0.0056, yCorner, pow(tL + 1e-5, 1.85));
+  float yOpenMid = 0.5 * (yOpenTop + yOpenBot);
+  float yOpenH   = max(0.0006, 0.5 * (yOpenTop - yOpenBot));
+  float xOpenW   = max(mouthHalfW - 0.0018, 0.008);
+
+  // Smooth mouth opening tunnel: exact original curve inside [-xOpenW, +xOpenW],
+  // true 1:1 meter distance outside mouth corners so it NEVER cuts horizontal slits in the cheeks!
+  float xRelTunnel = hp.x - xShiftL * 0.5;
+  vec2 op2D = vec2(clamp(xRelTunnel, -xOpenW, xOpenW) / xOpenW, (hp.y - yOpenMid) / yOpenH);
+  float dInside2D = (length(op2D) - 1.0) * min(xOpenW, yOpenH);
+  float dxOutside = max(abs(xRelTunnel) - xOpenW, 0.0);
+  float dTunnel2D = (dxOutside > 0.0) ? length(vec2(dxOutside, max(dInside2D, 0.0))) : dInside2D;
+  float dTunnelZ  = max(0.056 - hp.z, hp.z - 0.105);
+  float dTunnel   = smaxC2(dTunnel2D, dTunnelZ, 0.0040);
+
+  // Deep anatomical mouth bag chamber (original full size so all 28 teeth & gums show clearly!)
+  float yCenterH   = max(0.0006, 0.5 * ((-0.0658 + upperLiftDy * 0.95) - (lowerCenter.y + 0.0056)));
+  float dPalateBag = sdEllipsoid(hp - vec3(0.0, -0.056, 0.052), vec3(0.0250, 0.0148, 0.0255));
+  float dFloorBag  = sdEllipsoid(hpJaw - vec3(0.0, -0.077, 0.051), vec3(0.0230, 0.0142, 0.0245));
+  float dMidBag    = sdEllipsoid(hp - vec3(0.0, yOpenMid + 0.003, 0.049), vec3(0.0245, max(0.012, yCenterH + 0.008), 0.0235));
+  float dThroatBag = sdEllipsoid(hp - vec3(0.0, -0.068 - 0.008 * u_jawOpen, 0.032), vec3(0.0205, 0.0185 + 0.010 * u_jawOpen, 0.0145));
+  float dOralCavity = sminC2(sminC2(dPalateBag, dFloorBag, 0.012), sminC2(dMidBag, dThroatBag, 0.012), 0.010);
+  dOralCavity = sminC2(dOralCavity, dTunnel, 0.0065);
+
+  float dHead = 1e5;
+  float matId = 0.0;
+
+  if (u_mouthView == 2) {
+    // ISOLATED MOUTH BAG INSPECTION MODE (Matches user reference screenshots!)
+    float dBagShell = abs(dOralCavity + 0.0032) - 0.0032;
+    dBagShell = smaxC2(dBagShell, -dTunnel + 0.0005, 0.0025);
+    dBagShell = smaxC2(dBagShell, hp.z - 0.088, 0.004);
+    float dLipRing = sminC2(dUpperLip, dLowerLip, mix(0.0012, 0.0045, clamp(tU * tU, 0.0, 1.0)));
+    dHead = sminC2(dBagShell, dLipRing, 0.0035);
+    matId = (dLipRing < dBagShell - 0.0008) ? 0.0 : 2.0;
+  } else {
+    // FULL HEAD SHELL WITH SMOOTH 2-BONE INVERSE SKINNING
+    float wJ = evalJawSkinWeight(hp);
+    vec3 hs = mix(hp, hpJaw, wJ);
+    float ax = sqrt(hs.x * hs.x + 0.0000005);
+    vec3 symH = vec3(ax, hs.y, hs.z);
+
+    // Upper skull & cheeks use un-distorted hp above nose/eyes for zero eye/ear drift
+    float dCranium = sdEllipsoid(hp - vec3(0.0, 0.022, -0.014), vec3(0.0755, 0.088, 0.094)) * 0.90;
+    float faceAxisZ = 0.011 + 0.014 * smoothstepC2(0.040, -0.092, hs.y);
+    float jawNarrow = mix(1.0, 0.72, smoothstepC2(-0.020, -0.100, hs.y));
+    vec3 fp = vec3(hs.x / jawNarrow, hs.y + 0.013, hs.z - faceAxisZ);
+    float dFaceEgg = sdEllipsoid(fp, vec3(0.0715, 0.095, 0.0705)) * 0.82 * jawNarrow;
+    float head = sminC2(dCranium, dFaceEgg, 0.030);
+
+    // Mandible, chin & ascending ramus (skinned to Bone 1: LowerJaw!)
+    float dJaw  = sdCapsule(symH, vec3(0.039, -0.062, 0.004), vec3(0.010, -0.095, 0.056), 0.0155, 0.0120);
+    float dChin = sdEllipsoid(hs - vec3(0.0, -0.094, 0.057), vec3(0.0205, 0.0138, 0.0225)) * 0.90;
+    float dMandible = sminC2(dJaw, dChin, 0.017);
+    head = sminC2(head, dMandible, 0.024);
+
+    float dRamus = sdCapsule(symH, vec3(0.057, -0.016, -0.002), vec3(0.041, -0.063, 0.005), 0.0155, 0.0145);
+    head = sminC2(head, sminC2(dRamus, dMandible, 0.018), 0.022);
+
+    float cheekJawBlend = exp(-(sq((ax - 0.048) / 0.022) + sq((hs.y + 0.046) / 0.025))) * smoothstepC2(0.005, 0.050, hs.z);
+    head -= 0.0012 * cheekJawBlend;
+
+    float underJawPlane = dot(hs - vec3(0.0, -0.1035, 0.0615), normalize(vec3(0.0, -0.935, 0.355)));
+    float underJawMask = smoothstepC2(-0.018, 0.032, hs.z);
+    head = smaxC2(head, underJawPlane - (1.0 - underJawMask) * 0.060, 0.016);
+
+    float dMuzzle = sdEllipsoid(hs - vec3(0.0, -0.065, 0.063), vec3(0.034, 0.023, 0.0225)) * 0.88;
+    head = sminC2(head, dMuzzle, 0.022);
+
+    float axR = sqrt(hp.x * hp.x + 0.0000005);
+    vec3 symR = vec3(axR, hp.y, hp.z);
+    float frontFace = smoothstepC2(0.010, 0.055, hp.z);
+    float browY = 0.0215 + 0.0044 * exp(-sq((axR - 0.036) / 0.016)) - 0.0030 * sq(axR / 0.052);
+    float browRidge = exp(-sq((hp.y - browY) / 0.0105)) * exp(-sq((axR - 0.026) / 0.026));
+    float cheekApple = exp(-(sq((axR - 0.037) / 0.026) + sq((hp.y + 0.027) / 0.024)));
+    float mentoDip   = exp(-(sq(hs.x / 0.020) + sq((hs.y + 0.0845) / 0.0065))) * smoothstepC2(0.010, 0.055, hs.z);
+    head += frontFace * (-0.0020 * browRidge - 0.0024 * cheekApple) + 0.0018 * mentoDip;
+
+    // Deep-set orbital socket & graceful medial brow-to-bridge transition (reference-matched)
+    float dOrbit = sdEllipsoid(symR - vec3(0.0322, 0.0024, 0.0796), vec3(0.0232, 0.0148, 0.0124));
+    float dMedHollow = sdEllipsoid(symR - vec3(0.0165, 0.0055, 0.0762), vec3(0.0095, 0.0098, 0.0078));
+    head = smaxC2(head, -sminC2(dOrbit, dMedHollow, 0.0085), 0.0145);
+
+    vec3 eyeC = vec3(0.0318, 0.0012, 0.0622);
+    vec3 ep = symR - eyeC;
+    float ec = cos(-0.095), es = sin(-0.095);
+    vec2 epTilt = vec2(ec * ep.x - es * ep.y, es * ep.x + ec * ep.y);
+
+    // Reference-matched almond eye aperture (wide horizontal sweep, medial tear-duct dip, slight lateral lift)
+    float eyeHalfW = 0.0154;
+    float nxE = clamp(epTilt.x / eyeHalfW, -1.25, 1.25);
+    float nxCl = clamp(nxE, -1.0, 1.0);
+    float archEnv = max(0.0, 1.0 - nxE * nxE);
+    float canthusTilt = 0.00075 * nxCl;
+    float yUpperLid =  0.0061 * archEnv * (1.0 - 0.18 * nxCl) + canthusTilt;
+    float yLowerLid = -0.0041 * archEnv * (1.0 + 0.24 * nxCl) + canthusTilt;
+
+    // Eyelid dome + crisp sculpted upper & lower tarsal margin shelves hugging the globe
+    float dLidDome = sdEllipsoid(ep - vec3(0.0, 0.0005, 0.0008), vec3(0.0190, 0.0158, 0.0152)) * 0.90;
+    float cxEye = clamp(epTilt.x, -0.0148, 0.0150);
+    float nxC = cxEye / eyeHalfW;
+    float envC = max(0.0, 1.0 - nxC * nxC);
+    float tiltC = 0.00075 * nxC;
+    float yUpRim =  0.0061 * envC * (1.0 - 0.18 * nxC) + tiltC + 0.00155;
+    float yLoRim = -0.0041 * envC * (1.0 + 0.24 * nxC) + tiltC - 0.00138;
+    float zUpRim = sqrt(max(0.000016, 0.0150 * 0.0150 - cxEye * cxEye - yUpRim * yUpRim)) + 0.00075;
+    float zLoRim = sqrt(max(0.000016, 0.0148 * 0.0148 - cxEye * cxEye - yLoRim * yLoRim)) + 0.00055;
+    float dUpMargin = length(vec3(epTilt.x - cxEye, (epTilt.y - yUpRim) * 1.12, ep.z - zUpRim)) - mix(0.00145, 0.00220, envC);
+    float dLoMargin = length(vec3(epTilt.x - cxEye, (epTilt.y - yLoRim) * 1.18, ep.z - zLoRim)) - mix(0.00130, 0.00188, envC);
+    float dLidShell = sminC2(dLidDome, min(dUpMargin, dLoMargin), 0.0024);
+    head = sminC2(head, dLidShell, 0.0080);
+
+    // Almond eye aperture + sharp recessed medial canthus tear-duct pocket
+    float dAlmond2D = max(epTilt.y - yUpperLid, yLowerLid - epTilt.y);
+    float dAperture2D = smaxC2(dAlmond2D, abs(epTilt.x) - 0.0156, 0.0015);
+    float dEyeAperture = smaxC2(dAperture2D, 0.0032 - ep.z, 0.0013);
+    float dMedPocket = sdEllipsoid(vec3(epTilt.x + 0.0146, epTilt.y + 0.0010, ep.z - 0.0090), vec3(0.0032, 0.0018, 0.0044));
+    dEyeAperture = sminC2(dEyeAperture, dMedPocket, 0.0009);
+    head = smaxC2(head, -dEyeAperture, 0.00065);
+
+    // Delicate lacrimal caruncle tucked cleanly inside medial canthus
+    float dCaruncle = sdEllipsoid(vec3(epTilt.x + 0.0142, epTilt.y + 0.0009, ep.z - 0.0070), vec3(0.0019, 0.0012, 0.0015));
+    head = sminC2(head, dCaruncle, 0.00055);
+
+    // Crisp supratarsal crease, smooth brow-fat hood, distinct lower pretarsal roll & soft infraorbital groove
+    float yCrease = 0.0098 * max(0.0, 1.0 - 0.62 * nxE * nxE) - 0.0007 * nxCl + canthusTilt;
+    float lidZMask = smoothstepC2(0.002, 0.010, ep.z);
+    float upperFold  = exp(-sq((epTilt.y - yCrease) / 0.00125)) * exp(-sq(epTilt.x / 0.0154)) * lidZMask;
+    float upperHood  = exp(-sq((epTilt.y - (yCrease + 0.0038)) / 0.0034)) * exp(-sq((epTilt.x - 0.0018) / 0.0175)) * lidZMask;
+    float lowerCush  = exp(-sq((epTilt.y - (yLowerLid - 0.0027)) / 0.00185)) * exp(-sq(epTilt.x / 0.0144)) * lidZMask;
+    float lowerFold  = exp(-sq((epTilt.y - (yLowerLid - 0.0056)) / 0.0022)) * exp(-sq(epTilt.x / 0.0150)) * smoothstepC2(0.001, 0.010, ep.z);
+    float tearTrough = exp(-sq((epTilt.y + 0.0098 + 0.24 * epTilt.x) / 0.0032)) * exp(-sq((epTilt.x + 0.0078) / 0.0108)) * smoothstepC2(0.001, 0.010, ep.z);
+    head += 0.00185 * upperFold - 0.00115 * upperHood - 0.00085 * lowerCush + 0.00082 * lowerFold + 0.00060 * tearTrough;
+
+    // Eyeball globe + subtle anatomical corneal dome bulge
+    float dEyeball = length(ep) - 0.0136;
+    float dCornea  = length(ep - vec3(0.0, 0.0, 0.0062)) - 0.0080;
+    dEyeball = sminC2(dEyeball, dCornea, 0.0016);
+    if (dEyeball < head) matId = 1.0;
+    head = sminC2(head, dEyeball, 0.00028);
+
+    // Reference-polished realistic nose (slender bridge, refined supratip break, compact tip, gull-wing columella & tucked alar wings)
+    float dUpBridge = sdCapsule(hp, vec3(0.0,  0.0072, 0.0716), vec3(0.0, -0.0125, 0.0846), 0.0033, 0.0039);
+    float dLoBridge = sdCapsule(hp, vec3(0.0, -0.0125, 0.0846), vec3(0.0, -0.0306, 0.0956), 0.0038, 0.0046);
+    float dNoseWall = sdCapsule(hp, vec3(0.0, -0.0010, 0.0674), vec3(0.0, -0.0368, 0.0816), 0.0074, 0.0098);
+    float dTipDome  = sdEllipsoid(symR - vec3(0.0019, -0.0328, 0.0984), vec3(0.0046, 0.0047, 0.0068));
+    float dInfratip = sdEllipsoid(hp - vec3(0.0, -0.0370, 0.0950), vec3(0.0044, 0.0039, 0.0058));
+    float dNose     = sminC2(sminC2(dUpBridge, dLoBridge, 0.0046), dNoseWall, 0.0072);
+    dNose = sminC2(dNose, sminC2(dTipDome, dInfratip, 0.0036), 0.0044);
+    // Lateral nasal sidewall planes tapering cleanly from radix to alar groove
+    dNose = sminC2(dNose, sdCapsule(symR, vec3(0.0038, -0.0020, 0.0730), vec3(0.0098, -0.0348, 0.0830), 0.0031, 0.0044), 0.0046);
+
+    // Compact sculpted alar lobules (locked to intercanthal width), crisp alar rim arch & delicate columella
+    float dAla       = sdEllipsoid(symR - vec3(0.0112, -0.0380, 0.0842), vec3(0.0050, 0.0046, 0.0076));
+    float dAlarRim   = sdCapsule(symR, vec3(0.0054, -0.0348, 0.0950), vec3(0.0132, -0.0390, 0.0826), 0.0019, 0.0025);
+    float dColumella = sdCapsule(hp, vec3(0.0, -0.0378, 0.0946), vec3(0.0, -0.0432, 0.0812), 0.0023, 0.0028);
+    dNose = sminC2(dNose, sminC2(dAla, dAlarRim, 0.0026), 0.0044);
+    dNose = sminC2(dNose, dColumella, 0.0030);
+
+    head = sminC2(head, dNose, mix(0.0032, 0.0110, smoothstepC2(-0.040, -0.016, hp.y)));
+
+    // Graceful nasion dip, subtle supratip break, supra-alar facet, crisp alar-facial crease & philtrum
+    float radixDip    = exp(-(sq(hp.x / 0.0070) + sq((hp.y - 0.0024) / 0.0076))) * frontFace;
+    float supratipDip = exp(-(sq(hp.x / 0.0048) + sq((hp.y + 0.0242) / 0.0048))) * smoothstepC2(0.084, 0.096, hp.z);
+    float supraAlar   = exp(-(sq((axR - 0.0094) / 0.0034) + sq((hp.y + 0.0332) / 0.0032))) * smoothstepC2(0.079, 0.093, hp.z);
+    float alarCrease  = exp(-(sq((axR - 0.0152) / 0.0029) + sq((hp.y + 0.0380) / 0.0048))) * frontFace;
+    float philtrum    = exp(-(sq(hp.x / 0.0032) + sq((hp.y + 0.0518) / 0.0058))) * frontFace;
+    float philRidge   = exp(-(sq((axR - 0.0047) / 0.0025) + sq((hp.y + 0.0522) / 0.0055))) * frontFace;
+    head += 0.00145 * radixDip + 0.00085 * supratipDip + 0.00115 * supraAlar + 0.00215 * alarCrease + 0.00130 * philtrum - 0.00055 * philRidge;
+
+    // Angled teardrop nostrils tucked cleanly beneath the gull-wing alar rims
+    vec3 np = symR - vec3(0.0064, -0.0406, 0.0876);
+    float nc = cos(0.46), ns = sin(0.46);
+    np.xz = vec2(nc * np.x + ns * np.z, -ns * np.x + nc * np.z);
+    float npc = cos(0.58), nps = sin(0.58);
+    np.yz = vec2(npc * np.y + nps * np.z, -nps * np.y + npc * np.z);
+    float narrowTip = mix(1.14, 0.58, smoothstepC2(-0.004, 0.005, np.z));
+    float dNostril = sdEllipsoid(vec3(np.x / narrowTip, np.y, np.z), vec3(0.0024, 0.0033, 0.0058)) * min(narrowTip, 1.0);
+    float dNasalAirway = sdCapsule(symR, vec3(0.0063, -0.0402, 0.0870), vec3(0.0048, -0.0305, 0.0755), 0.0024, 0.0033);
+    head = smaxC2(head, -sminC2(dNostril, dNasalAirway, 0.0016), 0.00095);
+
+    // Reference-polished anatomical ears (sleek front-view tuck, C2 rolled helix, Y-antihelix, deep concha & smooth attached lobe)
+    vec3 earCenter = vec3(0.0708, -0.0158, -0.0148);
+    float dEarBound = length(symR - earCenter) - 0.044;
+    if (dEarBound < 0.018) {
+      vec3 earP = symR - earCenter;
+      // 1. Subtle outward posterior flare (~11 deg so ears hug the skull cleanly in Front view!)
+      float eac = cos(0.19), eas = sin(0.19);
+      earP.xz = vec2(eac * earP.x + eas * earP.z, -eas * earP.x + eac * earP.z);
+      // 2. Gentle superior crown flare tapering into an anatomical attached lobe
+      float efc = cos(0.11), efs = sin(0.11);
+      earP.xy = vec2(efc * earP.x - efs * earP.y, efs * earP.x + efc * earP.y);
+      // 3. Natural backward sagittal tilt (~14 deg aligned with nasal bridge profile)
+      float etc = cos(0.245), ets = sin(0.245);
+      earP.yz = vec2(etc * earP.y - ets * earP.z, ets * earP.y + etc * earP.z);
+
+      // Smooth tapered cartilage plate + softly rounded attached earlobe
+      float lobeTaper = mix(0.72, 1.05, smoothstepC2(-0.023, 0.016, earP.y));
+      float dEarShell = sdEllipsoid(vec3(earP.x, earP.y - 0.0012, (earP.z + 0.0010) / lobeTaper), vec3(0.0038, 0.0278, 0.0144)) * min(lobeTaper, 1.0);
+      float dLobe     = sdEllipsoid(earP - vec3(-0.0010, -0.0244, 0.0042), vec3(0.0041, 0.0088, 0.0072));
+      float dEar      = sminC2(dEarShell, dLobe, 0.0072);
+
+      // Retroauricular sulcus behind ear so outer helix rim reads crisply in profile & 3/4
+      float dBackCut  = sdEllipsoid(earP - vec3(-0.0062, 0.0018, -0.0092), vec3(0.0046, 0.0240, 0.0108));
+      dEar = smaxC2(dEar, -dBackCut, 0.0030);
+
+      // Deep sculpted concha bowl (cymba + cavum), scaphoid fossa & triangular fossa
+      float dConchaLo = sdEllipsoid(earP - vec3(0.0056, -0.0044, 0.0016), vec3(0.0062, 0.0092, 0.0074));
+      float dConchaHi = sdEllipsoid(earP - vec3(0.0052,  0.0068, 0.0010), vec3(0.0052, 0.0050, 0.0066));
+      float dScapha1  = sdCapsule(earP, vec3(0.0048, 0.0230, -0.0020), vec3(0.0048,  0.0098, -0.0102), 0.0029, 0.0027);
+      float dScapha2  = sdCapsule(earP, vec3(0.0048, 0.0098, -0.0102), vec3(0.0040, -0.0095, -0.0090), 0.0027, 0.0021);
+      float dTriFossa = sdEllipsoid(earP - vec3(0.0052, 0.0154, 0.0018), vec3(0.0040, 0.0044, 0.0044));
+      float dScapha   = sminC2(sminC2(dScapha1, dScapha2, 0.0020), dTriFossa, 0.0022);
+      float dRecess   = sminC2(sminC2(dConchaLo, dConchaHi, 0.0032), dScapha, 0.0024);
+      dEar = smaxC2(dEar, -dRecess, 0.0028);
+
+      // Continuous C2-blended rolled outer Helix rim + horizontal Helix Crus
+      float dH0 = sdCapsule(earP, vec3(0.0015,  0.0016, -0.0002), vec3(0.0035,  0.0076,  0.0094), 0.0018, 0.0024);
+      float dH1 = sdCapsule(earP, vec3(0.0035,  0.0076,  0.0094), vec3(0.0037,  0.0220,  0.0072), 0.0024, 0.0028);
+      float dH2 = sdCapsule(earP, vec3(0.0037,  0.0220,  0.0072), vec3(0.0035,  0.0280, -0.0036), 0.0028, 0.0030);
+      float dH3 = sdCapsule(earP, vec3(0.0035,  0.0280, -0.0036), vec3(0.0035,  0.0142, -0.0138), 0.0030, 0.0028);
+      float dH4 = sdCapsule(earP, vec3(0.0035,  0.0142, -0.0138), vec3(0.0027, -0.0075, -0.0124), 0.0028, 0.0023);
+      float dH5 = sdCapsule(earP, vec3(0.0027, -0.0075, -0.0124), vec3(0.0008, -0.0202, -0.0032), 0.0023, 0.0017);
+      float dHelix = sminC2(sminC2(sminC2(dH0, dH1, 0.0018), sminC2(dH2, dH3, 0.0020), 0.0020), sminC2(dH4, dH5, 0.0018), 0.0020);
+      dEar = sminC2(dEar, dHelix, 0.0022);
+
+      // Smooth Y-shaped Antihelix (stem + superior & inferior crura)
+      float dAH1 = sdCapsule(earP, vec3(0.0032, -0.0110, -0.0026), vec3(0.0048,  0.0038, -0.0065), 0.0023, 0.0029);
+      float dAH2 = sdCapsule(earP, vec3(0.0048,  0.0038, -0.0065), vec3(0.0044,  0.0126, -0.0042), 0.0029, 0.0027);
+      float dAHS = sdCapsule(earP, vec3(0.0044,  0.0126, -0.0042), vec3(0.0029,  0.0218,  0.0004), 0.0027, 0.0022);
+      float dAHI = sdCapsule(earP, vec3(0.0044,  0.0126, -0.0042), vec3(0.0032,  0.0106,  0.0064), 0.0024, 0.0018);
+      float dAntihelix = sminC2(sminC2(dAH1, dAH2, 0.0022), sminC2(dAHS, dAHI, 0.0020), 0.0022);
+      dEar = sminC2(dEar, dAntihelix, 0.0025);
+
+      // Sculpted Tragus & Antitragus framing the U-shaped intertragic notch
+      float dTragus     = sdEllipsoid(earP - vec3(0.0024, -0.0054,  0.0096), vec3(0.0031, 0.0050, 0.0032));
+      float dAntitragus = sdEllipsoid(earP - vec3(0.0036, -0.0126, -0.0012), vec3(0.0028, 0.0032, 0.0034));
+      dEar = sminC2(dEar, min(dTragus, dAntitragus), 0.0024);
+
+      // Deep shadowed external acoustic canal & crisp intertragic notch
+      float dCanal = sdCapsule(earP, vec3(0.0040, -0.0054, 0.0048), vec3(-0.0090, -0.0042, 0.0030), 0.0034, 0.0027);
+      float dNotch = sdCapsule(earP, vec3(0.0054, -0.0104, 0.0044), vec3( 0.0020, -0.0162, 0.0040), 0.0023, 0.0020);
+      dEar = smaxC2(dEar, -sminC2(dCanal, dNotch, 0.0014), 0.0013);
+
+      float kEarWeld = mix(0.0035, 0.0085, smoothstepC2(-0.004, 0.010, earP.z));
+      head = sminC2(head, dEar, kEarWeld);
+    } else {
+      head = min(head, dEarBound);
+    }
+
+    float dNeck = sdCapsule(hp, vec3(0.0, -0.072, -0.014), vec3(0.0, -0.205, -0.018), 0.0415, 0.0465);
+    float dSCM  = sdCapsule(symR, vec3(0.015, -0.196, 0.028), vec3(0.044, -0.042, -0.022), 0.0075, 0.0078);
+    float dTrap = sdCapsule(symR, vec3(0.034, -0.160, -0.022), vec3(0.095, -0.210, -0.018), 0.025, 0.027);
+    float dBust = sminC2(sminC2(dNeck, dSCM, 0.024), dTrap, 0.030);
+    float bustCut = dot(hp - vec3(0.0, -0.190, -0.010), normalize(vec3(0.0, -0.96, -0.28)));
+    dBust = smaxC2(dBust, bustCut, 0.010);
+    head = sminC2(head, dBust, mix(0.032, 0.011, smoothstepC2(-0.025, 0.035, hp.z)));
+
+    // STEP A: Carve the Inner Mouth Bag & Opening Tunnel BEFORE adding rolled lips!
+    if (cavityActive > 0.001) {
+      float dCarved = smaxC2(head, -dOralCavity, 0.0036);
+      float carvedNow = mix(head, dCarved, cavityActive);
+      if (-dOralCavity > head - 0.0025 && hp.z < 0.084 && hp.y < -0.038) {
+        matId = 2.0; // Inner oral mucosa wall
+      }
+      head = carvedNow;
+    }
+
+    // STEP B: Smooth-Union the 2-Bone Driven Rolled Lips (zero taffy stretch!)
+    float kCorner = mix(0.0008, 0.0038, smoothstepC2(0.55, 1.0, max(tU, tL)));
+    float dLips = sminC2(dUpperLip, dLowerLip, kCorner);
+    float beforeLips = head;
+    head = sminC2(head, dLips, 0.0044);
+    if (dLips < beforeLips + 0.0020) matId = 0.0;
+
+    // Closed-mouth parting line fades smoothly out as lips separate
+    float closedWeight = 1.0 - smoothstepC2(0.005, 0.14, openAmt);
+    if (closedWeight > 0.001) {
+      float yPart = -0.0680 - 0.0010 * exp(-sq(axR / 0.0085)) + 0.0004 * sq(clamp(axR / mouthHalfW, 0.0, 1.0));
+      float partLine = exp(-sq((hp.y - yPart) / 0.0010)) * (1.0 - smoothstepC2(0.0190, 0.0258, axR)) * smoothstepC2(0.068, 0.083, hp.z);
+      head += 0.0020 * partLine * closedWeight;
+    }
+    float cornerTuck = exp(-(sq((axR - mouthHalfW) / 0.0042) + sq((hp.y - yCorner) / 0.0036))) * smoothstepC2(0.062, 0.078, hp.z);
+    head += 0.0012 * cornerTuck * (1.0 - 0.72 * smoothstepC2(0.08, 0.55, openAmt));
+
+    // Optional Cheek Cutaway mode (slice right cheek open to inspect inside!)
+    if (u_mouthView == 1) {
+      float cutPlane = smaxC2(hp.x - 0.024, max(-0.115 - hp.y, hp.y + 0.032), 0.004);
+      cutPlane = smaxC2(cutPlane, 0.020 - hp.z, 0.004);
+      head = smaxC2(head, -cutPlane, 0.0025);
+    }
+    dHead = head;
+  }
+
+  // STEP C: Evaluate Inner Mouth Anatomy (28 Teeth, Gums, Uvula & Tongue) ONLY inside oral bounding sphere!
+  if ((cavityActive > 0.001 || u_mouthView > 0) && length(hp - vec3(0.0, -0.074, 0.054)) < 0.068) {
+    // Upper Dental Arch (Maxilla — fixed to skull!)
+    float dUpTeeth = sdDentalArch(hp, -0.0584, -0.0666, 0.0204, 0.0322, 0.0412, true);
+    float dUpGums  = sdGumRidge(hp, -0.0548, 0.0044, 0.0206, 0.0324, 0.0412, true);
+
+    // Lower Dental Arch (Mandible — rigidly driven by Bone 1: LowerJaw!)
+    float dLoTeeth = sdDentalArch(hpJaw, -0.0764, -0.0692, 0.0184, 0.0294, 0.0412, false);
+    float dLoGums  = sdGumRidge(hpJaw, -0.0802, 0.0045, 0.0186, 0.0296, 0.0412, false);
+
+    // Uvula & Faucial Tonsillar Pillars at back of palate (just like reference image!)
+    float dUvula = sdCapsule(hp, vec3(0.0, -0.047, 0.033), vec3(0.0, -0.0575, 0.0335), 0.0022, 0.0027);
+    float dPillar = sdCapsule(vec3(abs(hp.x), hp.y, hp.z), vec3(0.0165, -0.049, 0.033), vec3(0.0175, -0.069, 0.032), 0.0030, 0.0035);
+    float dGumsAll = sminC2(min(dUpGums, dLoGums), min(dUvula, dPillar), 0.0025);
+
+    float dTeethAll = min(dUpTeeth, dLoTeeth);
+    float dTongueVal = sdTongue(hpJaw);
+
+    // Combine inner anatomy cleanly with exact material IDs
+    float dBest = dHead;
+    if (dGumsAll < dBest) { dBest = dGumsAll; matId = 2.0; }
+    if (dTongueVal < dBest) { dBest = dTongueVal; matId = 4.0; }
+    if (dTeethAll < dBest) { dBest = dTeethAll; matId = 3.0; }
+    dHead = dBest;
+  }
+
+  return vec2(dHead, matId);
+}
+
+float sdHeadOnly(vec3 pWorld) {
+  return evalHeadScene(pWorld).x;
+}
+
+// =========================================================================
+// FACE LAB EDGE-LOOP QUAD OVERLAY (Eyes, Mouth, 2-Loop Jawline & Collar)
+// =========================================================================
+float evalQuadGridAA(vec2 uv, bool uSeamSafe) {
+  float du = uSeamSafe
+    ? min(fwidth(fract(uv.x)), fwidth(fract(uv.x + 0.5)))
+    : fwidth(uv.x);
+  float dv = fwidth(uv.y);
+  float spikeAtten = 1.0 - smoothstep(0.28, 0.68, max(du, dv));
+  du = max(du, 0.0012);
+  dv = max(dv, 0.0012);
+  vec2 grid = abs(fract(uv - 0.5) - 0.5) / vec2(du, dv);
+  float line = 1.0 - min(min(grid.x, grid.y), 1.0);
+  return clamp(line * spikeAtten, 0.0, 1.0);
+}
+
+vec2 chartEllipseTubeUV(vec3 q, float segLen, float rx, float rz, float Nu, float Nv) {
+  float sx = q.x / max(rx, 1e-4);
+  float sz = q.z / max(rz, 1e-4);
+  float ang = atan(sx, sz + (abs(sx) + abs(sz) < 1e-5 ? 1e-5 : 0.0));
+  float u = (ang / 6.2831853 + 0.5) * Nu;
+  float v = (q.y / max(segLen, 1e-5)) * Nv;
+  return vec2(u, v);
+}
+
+float aaContour(float distVal, float widthMeters) {
+  float rawFw = fwidth(distVal);
+  float spikeAtten = 1.0 - smoothstep(widthMeters * 6.5, widthMeters * 15.0, rawFw);
+  float fw = clamp(rawFw, 0.00045, widthMeters * 1.6);
+  return (1.0 - smoothstep(widthMeters * 0.45, widthMeters + fw * 1.05, abs(distVal))) * spikeAtten;
+}
+
+void evalHeadQuadOverlay(
+  vec3 p,
+  float isEyeball,
+  out float wireAlpha,
+  out vec3 regionTint,
+  out float primarySeam,
+  out float guideSeam
+) {
+  vec3 hp = p - HEAD_ORIGIN;
+  float axH = abs(hp.x);
+  float sm = (u_quadDensity == 0) ? 0.6667 : ((u_quadDensity == 2) ? 1.3333 : 1.0);
+  float NuH = floor(48.0 * sm + 0.5);
+  float NvH = floor(38.0 * sm + 0.5);
+
+  float neckBlend = smoothstepC2(1.535, 1.608, p.y);
+  float zHeadC    = mix(-0.014, 0.008, neckBlend);
+  float rxH       = mix(0.042, 0.075, neckBlend);
+  float rzH       = mix(0.045, 0.088, neckBlend);
+
+  float collarGate = smoothstepC2(1.535, 1.568, p.y);
+  float jawPull = 0.017 * collarGate * smoothstepC2(-0.008, -0.095, hp.y) * smoothstepC2(-0.012, 0.048, hp.z);
+  float noseHug = -0.0055 * exp(-sq(axH / 0.015)) * exp(-sq((hp.y + 0.024) / 0.024)) * smoothstepC2(0.058, 0.088, hp.z);
+  float yJaw = hp.y + jawPull * (1.0 - smoothstepC2(0.008, 0.068, axH)) + noseHug;
+
+  vec2 uvHead = chartEllipseTubeUV(vec3(hp.x, yJaw + 0.136, p.z - zHeadC), 0.248, rxH, rzH, NuH, NvH);
+  float wHead = evalQuadGridAA(uvHead, true);
+
+  // Polar-safe cranial crown cap
+  float crownMask = smoothstepC2(0.078, 0.098, hp.y);
+  float wCrown = evalQuadGridAA(hp.xz * (88.0 * sm), false);
+  wHead = mix(wHead, wCrown, crownMask);
+
+  // Concentric Eye Loops
+  vec3 ep = vec3(axH, hp.y, hp.z) - vec3(0.0318, 0.0012, 0.0622);
+  float ec = cos(-0.095), es = sin(-0.095);
+  vec2 epT = vec2(ec * ep.x - es * ep.y, es * ep.x + ec * ep.y);
+  float rEye = length(vec2(epT.x / 0.0185, epT.y / 0.0125));
+  float angEye = atan(epT.y, epT.x + (abs(epT.x) + abs(epT.y) < 1e-5 ? 1e-5 : 0.0));
+  vec2 uvEye = vec2((angEye / 6.2831853 + 0.5) * floor(16.0 * sm + 0.5), rEye * (4.0 * sm));
+  float wEye = evalQuadGridAA(uvEye, true);
+
+  // Concentric Arched Mouth Loops
+  float lipArchY = -0.0672 - 0.0028 * sq(clamp(hp.x / 0.032, -1.2, 1.2));
+  vec2 mp = vec2(hp.x / 0.033, (hp.y - lipArchY) / 0.0195);
+  float rMouth = length(mp);
+  float angMouth = atan(mp.y, mp.x + (abs(mp.x) + abs(mp.y) < 1e-5 ? 1e-5 : 0.0));
+  vec2 uvMouth = vec2((angMouth / 6.2831853 + 0.5) * floor(18.0 * sm + 0.5), rMouth * (4.0 * sm));
+  float wMouth = evalQuadGridAA(uvMouth, true);
+
+  float eyeFront   = smoothstepC2(0.044, 0.056, hp.z);
+  float mouthFront = smoothstepC2(0.056, 0.068, hp.z);
+  float eyePatch   = (1.0 - smoothstep(1.32, 1.38, rEye)) * eyeFront;
+  float mouthPatch = (1.0 - smoothstep(1.22, 1.28, rMouth)) * mouthFront;
+
+  float eyeBorderRing   = aaContour(rEye - 1.35, 0.045) * eyeFront;
+  float mouthBorderRing = aaContour(rMouth - 1.25, 0.045) * mouthFront;
+
+  wireAlpha = mix(wHead, wEye, eyePatch);
+  wireAlpha = mix(wireAlpha, wMouth, mouthPatch);
+  wireAlpha = max(wireAlpha, max(eyeBorderRing, mouthBorderRing) * 0.92);
+
+  // Region color coding for Face Regions inspection mode
+  regionTint = mix(vec3(0.56, 0.68, 0.84), vec3(0.86, 0.68, 0.56), neckBlend);
+  regionTint = mix(regionTint, vec3(0.32, 0.78, 0.88), eyePatch);
+  regionTint = mix(regionTint, vec3(0.92, 0.48, 0.52), mouthPatch);
+
+  float jawLineY   = -0.094 + 0.036 * smoothstepC2(0.010, 0.056, axH);
+  float jawSeam    = aaContour(hp.y - jawLineY, 0.0018) * smoothstepC2(-0.006, 0.024, hp.z);
+  float neckTuckY  = jawLineY - 0.0145;
+  float neckTuck   = aaContour(hp.y - neckTuckY, 0.0016) * smoothstepC2(-0.022, 0.018, hp.z) * smoothstepC2(1.545, 1.560, p.y);
+  float collarSeam = aaContour(p.y - 1.535, 0.0020);
+  float midSeam    = aaContour(p.x, 0.0010);
+
+  wireAlpha   = max(wireAlpha, collarSeam * 0.92) * (1.0 - isEyeball);
+  primarySeam = max(collarSeam, jawSeam) * (1.0 - isEyeball);
+  guideSeam   = max(max(midSeam * 0.72, neckTuck * 0.78), max(eyeBorderRing, mouthBorderRing) * 0.60) * (1.0 - isEyeball);
+}
+
+// =========================================================================
+// NORMALS, AO, SOFT SHADOWS, STUDIO ENVIRONMENT & RAYMARCHING
+// =========================================================================
+vec3 calcNormal(vec3 p) {
+  const float h = 0.00022;
+  const vec2 k = vec2(1.0, -1.0);
+  return normalize(
+    k.xyy * sdHeadOnly(p + k.xyy * h) +
+    k.yyx * sdHeadOnly(p + k.yyx * h) +
+    k.yxy * sdHeadOnly(p + k.yxy * h) +
+    k.xxx * sdHeadOnly(p + k.xxx * h)
+  );
+}
+
+float calcAO(vec3 pos, vec3 nor) {
+  float occ = 0.0, sca = 1.0;
+  for (int i = 0; i < 6; i++) {
+    float h = 0.0035 + 0.011 * float(i);
+    float d = sdHeadOnly(pos + h * nor);
+    occ += (h - d) * sca;
+    sca *= 0.72;
+  }
+  return clamp(1.0 - 2.2 * occ, 0.0, 1.0);
+}
+
+float calcSoftShadow(vec3 ro, vec3 rd, float k) {
+  float res = 1.0;
+  float t = 0.007;
+  for (int i = 0; i < 28; i++) {
+    float h = sdHeadOnly(ro + rd * t);
+    if (h < 0.00018) return 0.0;
+    res = min(res, k * h / t);
+    t += clamp(h, 0.004, 0.025);
+    if (t > 0.35) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+vec3 studioEnv(vec3 r) {
+  float topBox   = smoothstep(0.55, 0.92, r.y) * 0.85;
+  float rightBox = smoothstep(0.58, 0.90, dot(r, normalize(vec3(0.75, 0.35, 0.55)))) * 0.65;
+  float leftBox  = smoothstep(0.62, 0.92, dot(r, normalize(vec3(-0.82, 0.20, 0.42)))) * 0.40;
+  float backRim  = smoothstep(0.50, 0.88, -r.z) * smoothstep(-0.2, 0.7, r.y) * 0.45;
+  return vec3(0.92, 0.95, 1.0) * (topBox + rightBox + backRim)
+       + vec3(0.80, 0.85, 0.94) * leftBox;
+}
+
+vec2 rayBox(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax) {
+  vec3 safeRd = vec3(
+    abs(rd.x) < 1e-6 ? 1e-6 : rd.x,
+    abs(rd.y) < 1e-6 ? 1e-6 : rd.y,
+    abs(rd.z) < 1e-6 ? 1e-6 : rd.z
+  );
+  vec3 invR = 1.0 / safeRd;
+  vec3 t0 = (bmin - ro) * invR;
+  vec3 t1 = (bmax - ro) * invR;
+  vec3 tmin = min(t0, t1);
+  vec3 tmax = max(t0, t1);
+  return vec2(max(max(tmin.x, tmin.y), tmin.z), min(min(tmax.x, tmax.y), tmax.z));
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+
+  float cy = cos(u_rot.x), sy = sin(u_rot.x);
+  float cp = cos(u_rot.y), sp = sin(u_rot.y);
+
+  vec3 target = vec3(0.0, 1.648 + u_panY, 0.015);
+  vec3 camDir = vec3(sy * cp, sp, cy * cp);
+  vec3 fwd = -camDir;
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+
+  vec3 ro, rd;
+  if (u_ortho == 1) {
+    float orthoScale = u_zoom * 0.62;
+    ro = target + camDir * 2.5 + (uv.x * right + uv.y * up) * orthoScale;
+    rd = fwd;
+  } else {
+    ro = target + camDir * u_zoom;
+    rd = normalize(fwd + (uv.x * right + uv.y * up) * 0.60);
+  }
+
+  // Tight Head-Only AABB for blazing 60 FPS raymarching
+  vec3 boxMin = vec3(-0.145, 1.44, -0.14);
+  vec3 boxMax = vec3( 0.145, 1.81,  0.15);
+  vec2 bounds = rayBox(ro, rd, boxMin, boxMax);
+
+  float t = max(0.0, bounds.x);
+  float tMax = min(8.0, bounds.y);
+  bool hit = false;
+  float hitMat = 0.0;
+
+  if (bounds.y > max(0.0, bounds.x)) {
+    for (int i = 0; i < 200; i++) {
+      vec3 p = ro + rd * t;
+      vec2 res = evalHeadScene(p);
+      if (res.x < 0.00014) {
+        hit = true;
+        hitMat = res.y;
+        break;
+      }
+      t += res.x * 0.44;
+      if (t > tMax) break;
+    }
+  }
+
+  vec3 col = (u_matMode == 1)
+    ? vec3(0.19, 0.20, 0.22) * (1.0 - 0.26 * length(uv))
+    : (u_matMode == 0
+        ? vec3(0.048, 0.052, 0.064) * (1.0 - 0.34 * length(uv))
+        : (u_matMode == 2
+            ? vec3(0.055, 0.048, 0.050) * (1.0 - 0.30 * length(uv))
+            : vec3(0.028, 0.030, 0.038) * (1.0 - 0.34 * length(uv))));
+
+  if (hit) {
+    vec3 p = ro + rd * t;
+    vec3 n = calcNormal(p);
+    vec3 v = -rd;
+    vec3 refl = reflect(-v, n);
+    float ao = calcAO(p, n);
+
+    vec3 keyL  = normalize(vec3(0.36, 0.76, 0.72));
+    vec3 fillL = normalize(vec3(-0.75, 0.16, 0.52));
+    vec3 rimL1 = normalize(vec3(-0.68, 0.32, -0.72));
+    vec3 rimL2 = normalize(vec3( 0.68, 0.32, -0.72));
+
+    vec3 hp = p - HEAD_ORIGIN;
+    float axH = abs(hp.x);
+    vec3 epEye = vec3(axH, hp.y, hp.z) - vec3(0.0318, 0.0012, 0.0622);
+    float isEyeball = (hitMat > 0.5 && hitMat < 1.5) ? 1.0 : ((1.0 - smoothstep(0.0137, 0.0144, length(epEye))) * smoothstep(0.004, 0.009, epEye.z));
+    bool isOral = (hitMat > 1.5);
+
+    // Shared eyelid frame for realistic lashlines, caruncle & sclera shading (Portrait + Studio Clay)
+    float ecL = cos(-0.095), esL = sin(-0.095);
+    vec2 epLash = vec2(ecL * epEye.x - esL * epEye.y, esL * epEye.x + ecL * epEye.y);
+    float nxL = clamp(epLash.x / 0.0154, -1.15, 1.15);
+    float nxLc = clamp(nxL, -1.0, 1.0);
+    float envL = max(0.0, 1.0 - nxL * nxL);
+    float tiltL = 0.00075 * nxLc;
+    float yUpL =  0.0061 * envL * (1.0 - 0.18 * nxLc) + tiltL;
+    float yLoL = -0.0041 * envL * (1.0 + 0.24 * nxLc) + tiltL;
+
+    // Fine procedural lash-strand modulation along upper & lower tarsal rims
+    float lashStrand = 0.62 + 0.38 * sin(epLash.x * 1650.0 + sin(epLash.y * 900.0));
+    float upLashThick = mix(0.00105, 0.00175, smoothstep(-0.7, 0.85, nxLc));
+    float lashLine = exp(-sq((epLash.y - (yUpL + 0.00045)) / upLashThick))
+                   * (1.0 - smoothstep(0.0144, 0.0164, abs(epLash.x)))
+                   * smoothstep(0.0045, 0.012, epEye.z) * (1.0 - isEyeball) * lashStrand;
+    float loLashLine = exp(-sq((epLash.y - (yLoL - 0.00115)) / 0.00105))
+                     * smoothstep(-0.010, 0.000, epLash.x) * (1.0 - smoothstep(0.0132, 0.0156, epLash.x))
+                     * smoothstep(0.0055, 0.012, epEye.z) * (1.0 - isEyeball) * (0.55 + 0.45 * lashStrand);
+
+    // Realistic eyeball shading (sclera corner warmth, radial grey-hazel iris, dark limbal ring, upper lid shadow)
+    vec3 realisticEyeCol = vec3(0.84, 0.82, 0.80);
+    if (isEyeball > 0.01) {
+      float irisR = length(epEye.xy);
+      float irisAng = atan(epEye.y, epEye.x);
+      float scleraCorner = smoothstep(0.0068, 0.0135, abs(epLash.x));
+      realisticEyeCol = mix(vec3(0.86, 0.85, 0.84), vec3(0.76, 0.50, 0.48), scleraCorner * 0.52);
+      float irisMask = 1.0 - smoothstep(0.0057, 0.0064, irisR);
+      float limbal = smoothstep(0.0047, 0.0059, irisR) * irisMask;
+      float pupilMask = 1.0 - smoothstep(0.0020, 0.0025, irisR);
+      float fibers = 0.5 + 0.5 * sin(irisAng * 26.0 + sin(irisAng * 9.0) * 1.6);
+      vec3 irisBase = mix(vec3(0.30, 0.34, 0.36), vec3(0.46, 0.49, 0.48), fibers * 0.65 + smoothstep(0.0022, 0.0045, irisR) * 0.35);
+      irisBase = mix(irisBase, vec3(0.08, 0.11, 0.12), limbal * 0.82);
+      realisticEyeCol = mix(realisticEyeCol, irisBase, irisMask);
+      realisticEyeCol = mix(realisticEyeCol, vec3(0.02, 0.02, 0.025), pupilMask);
+      float lidShadow = 1.0 - 0.44 * smoothstep(yUpL - 0.0036, yUpL - 0.0002, epLash.y);
+      realisticEyeCol *= lidShadow;
+    }
+
+    float sh = calcSoftShadow(p + n * 0.0015, keyL, 12.0);
+    // Gentle oral bounce light so teeth, tongue & uvula remain clearly legible inside the mouth bag
+    float oralFill = isOral ? (0.34 + 0.32 * max(dot(n, normalize(vec3(0.0, 0.25, 0.96))), 0.0)) : 0.0;
+    float diffKey  = max(dot(n, keyL), 0.0) * (0.40 + 0.60 * sh);
+    float diffFill = max(dot(n, fillL), 0.0);
+    float hemi = 0.5 + 0.5 * n.y;
+    float rim = pow(max(dot(n, rimL1), 1e-5), 2.3) + pow(max(dot(n, rimL2), 1e-5), 2.3);
+    float fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.2);
+
+    float wireAlpha = 0.0, primarySeam = 0.0, guideSeam = 0.0;
+    vec3 regionTint = vec3(0.75);
+    if (u_quadMode > 0 && !isOral && u_mouthView == 0) {
+      evalHeadQuadOverlay(p, isEyeball, wireAlpha, regionTint, primarySeam, guideSeam);
+    }
+
+    if (u_matMode == 0 || isOral) {
+      // Portrait Skin + Realistic Inner Mouth Materials (Teeth, Gums, Tongue, Wet Specular)
+      vec3 skinCol = vec3(0.76, 0.57, 0.45);
+      float specPow = mix(26.0, 150.0, isEyeball);
+      float specAmt = mix(0.14, 0.86, isEyeball);
+
+      if (hitMat > 2.5 && hitMat < 3.5) {
+        // Pearly enamel teeth + crisp dark ivory interdental start/end lines between every tooth!
+        vec3 hpJawS = invJawPoint(hp);
+        bool isUpT = (hp.y > 0.5 * (-0.0666 + fwdJawPoint(vec3(0.0, -0.0692, 0.070)).y));
+        vec3 tpS = isUpT ? hp : hpJawS;
+        float rxT = isUpT ? 0.0204 : 0.0184;
+        float rzT = isUpT ? 0.0322 : 0.0294;
+        float thT = atan(abs(tpS.x) / rxT, max(tpS.z - 0.0412, 1e-4) / rzT);
+        float fT  = abs(fract(thT / 0.214) - 0.5); // 0 at tooth center -> 0.5 at tooth start/end border
+        float toothBorderLine = smoothstep(0.34, 0.48, fT);
+
+        float gumShade = smoothstep(0.040, 0.075, hp.z);
+        skinCol = mix(vec3(0.76, 0.75, 0.72), vec3(0.94, 0.93, 0.90), gumShade);
+        skinCol = mix(skinCol, vec3(0.42, 0.36, 0.34), toothBorderLine * 0.72);
+        specPow = 120.0;
+        specAmt = 0.75 * (1.0 - 0.65 * toothBorderLine);
+      } else if (hitMat > 3.5) {
+
+        // Sculpted muscular pink tongue with subtle papillae shading
+        float depthShade = smoothstep(0.032, 0.065, hp.z);
+        skinCol = mix(vec3(0.46, 0.21, 0.22), vec3(0.66, 0.34, 0.34), depthShade);
+        specPow = 48.0;
+        specAmt = 0.42;
+      } else if (hitMat > 1.5) {
+        // Gums, palate, uvula & inner oral mucosa (rich warm coral-pink with deep throat falloff)
+        float depthShade = smoothstep(0.024, 0.074, hp.z);
+        skinCol = mix(vec3(0.28, 0.10, 0.11), vec3(0.68, 0.35, 0.35), depthShade);
+        specPow = 64.0;
+        specAmt = 0.46;
+      } else if (u_matMode == 0) {
+        // Dynamic lip color tracking both upper & lower moving lips!
+        float roundPos = max(u_lipRound, 0.0);
+        float widePos  = max(-u_lipRound, 0.0);
+        float mW = 0.0252 * (1.0 - 0.25 * roundPos - 0.10 * u_jawOpen) * (1.0 + 0.16 * widePos);
+        float lipX = clamp(axH / mW, 0.0, 1.0);
+        vec3 loC = fwdJawPoint(vec3(0.0, -0.0722, 0.0861));
+        float yC = -0.0680 - 0.0082 * u_jawOpen + 0.0020 * u_upperLift + 0.0022 * widePos;
+        float lipUp = mix(-0.0562 + 0.0020 * exp(-sq((axH - 0.0072) / 0.0054)) + 0.0086 * u_upperLift, yC + 0.0032, lipX * lipX);
+        float lipDn = mix(loC.y - 0.0072, yC - 0.0030, lipX * lipX);
+        float lipMask = smoothstep(lipDn - 0.0018, lipDn + 0.0018, hp.y)
+                      * (1.0 - smoothstep(lipUp - 0.0018, lipUp + 0.0018, hp.y))
+                      * (1.0 - smoothstep(mW - 0.0035, mW + 0.0012, axH))
+                      * smoothstep(0.058, 0.075, hp.z);
+        skinCol = mix(skinCol, vec3(0.68, 0.37, 0.36), lipMask * 0.74);
+
+        float browArchY = 0.0185 + 0.0054 * exp(-sq((axH - 0.036) / 0.014)) - 0.0048 * sq((axH - 0.027) / 0.028);
+        float browThick = mix(0.0042, 0.0016, smoothstep(0.028, 0.052, axH));
+        float browMask = exp(-sq((hp.y - browArchY) / browThick))
+                       * smoothstep(0.011, 0.016, axH)
+                       * (1.0 - smoothstep(0.045, 0.054, axH))
+                       * smoothstep(0.060, 0.072, hp.z);
+        skinCol = mix(skinCol, vec3(0.24, 0.16, 0.11), browMask * 0.76);
+
+        // Subtle pink waterline & medial caruncle tint along inner eyelid margins
+        float caruncleMask = exp(-(sq((epLash.x + 0.0142) / 0.0028) + sq((epLash.y + 0.0009) / 0.0020))) * smoothstep(0.004, 0.010, epEye.z);
+        float waterlineMask = exp(-sq((epLash.y - (yLoL - 0.0004)) / 0.0011)) * (1.0 - smoothstep(0.0130, 0.0155, abs(epLash.x))) * smoothstep(0.005, 0.012, epEye.z) * (1.0 - isEyeball);
+        skinCol = mix(skinCol, vec3(0.76, 0.43, 0.43), clamp(caruncleMask * 0.76 + waterlineMask * 0.38, 0.0, 0.80));
+        skinCol = mix(skinCol, vec3(0.09, 0.07, 0.06), clamp(lashLine * 0.82 + loLashLine * 0.32, 0.0, 0.88));
+
+        // Soft rose warmth on nasal tip, alar wings & outer ear helix
+        float noseBlush = exp(-(sq(hp.x / 0.014) + sq((hp.y + 0.035) / 0.011))) * smoothstep(0.080, 0.096, hp.z);
+        float earWarmth = smoothstep(0.070, 0.082, axH) * exp(-sq((hp.y + 0.016) / 0.032)) * exp(-sq((hp.z + 0.015) / 0.022));
+        skinCol = mix(skinCol, vec3(0.79, 0.52, 0.45), clamp(noseBlush * 0.22 + earWarmth * 0.18, 0.0, 0.30));
+
+        if (isEyeball > 0.01) {
+          skinCol = mix(skinCol, realisticEyeCol, isEyeball);
+        }
+      } else if (u_matMode == 1) {
+        skinCol = vec3(0.50, 0.52, 0.56);
+      } else if (u_matMode == 2) {
+        skinCol = vec3(0.68, 0.48, 0.39);
+      }
+
+      if (u_quadMode == 3 && !isOral) skinCol = mix(skinCol, regionTint, 0.50);
+      vec3 hKey = normalize(keyL + v);
+      float spec = pow(max(dot(n, hKey), 1e-5), specPow) * specAmt * (isOral ? 0.70 : (0.45 + 0.55 * sh));
+      float wrapKey = max((dot(n, keyL) + 0.42) / 1.42, 0.0) * (isOral ? 0.75 : (0.50 + 0.50 * sh));
+      vec3 sss = vec3(0.80, 0.38, 0.28) * pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 2.5) * (isOral ? 0.06 : 0.11);
+      float effAO = isOral ? mix(0.42, 1.0, ao) : ao;
+      col = skinCol * (0.20 + 0.08 * hemi + 0.64 * wrapKey + 0.24 * diffFill + oralFill) * effAO + vec3(0.98, 0.96, 0.94) * spec * effAO + sss * effAO;
+      col += vec3(0.76, 0.82, 0.94) * rim * (isOral ? 0.05 : 0.15) * effAO;
+
+      if (u_quadMode > 0 && !isOral) col = mix(col, vec3(0.08, 0.06, 0.06), wireAlpha * 0.48);
+      if (u_quadMode == 1 && !isOral) {
+        col = mix(col, vec3(0.36, 0.86, 0.64), guideSeam * 0.52);
+        col = mix(col, vec3(0.24, 0.72, 1.00), primarySeam * 0.74);
+      }
+    } else if (u_matMode == 1) {
+      // Studio Clay Mode (reference-matched neutral matte-satin grey sculpt + realistic eyes & lashes!)
+      vec3 hKey = normalize(keyL + v);
+      vec3 hFill = normalize(fillL + v);
+      float specTight = pow(max(dot(n, hKey), 1e-5), mix(28.0, 175.0, isEyeball)) * (0.38 + 0.62 * sh);
+      float specFill  = pow(max(dot(n, hFill), 1e-5), 140.0) * isEyeball * 0.42;
+      float wrapKey   = max((dot(n, keyL) + 0.36) / 1.36, 0.0) * (0.46 + 0.54 * sh);
+      vec3 base = vec3(0.54, 0.54, 0.56);
+      float caruncleM = exp(-(sq((epLash.x + 0.0142) / 0.0026) + sq((epLash.y + 0.0009) / 0.0018))) * smoothstep(0.004, 0.010, epEye.z);
+      base = mix(base, vec3(0.62, 0.39, 0.40), caruncleM * 0.55);
+      base = mix(base, vec3(0.08, 0.08, 0.09), clamp(lashLine * 0.76 + loLashLine * 0.34, 0.0, 0.85));
+      if (isEyeball > 0.01) base = mix(base, realisticEyeCol, isEyeball);
+      if (u_quadMode == 3) base = mix(base, regionTint, 0.52);
+      col = base * (0.19 + 0.09 * hemi + 0.62 * wrapKey + 0.28 * diffFill) * ao;
+      col += vec3(0.98, 0.99, 1.00) * (specTight * mix(0.14, 0.92, isEyeball) + specFill) * ao;
+      col += vec3(0.76, 0.80, 0.86) * (fresnel * 0.14 + rim * 0.14) * ao;
+      if (u_quadMode > 0) col = mix(col, vec3(0.06, 0.08, 0.11), wireAlpha * 0.48);
+      if (u_quadMode == 1) {
+        col = mix(col, vec3(0.42, 0.88, 0.66), guideSeam * 0.54);
+        col = mix(col, vec3(0.28, 0.76, 1.00), primarySeam * 0.74);
+      }
+    } else if (u_matMode == 2) {
+      // Warm Clay Mode
+      vec3 hKey = normalize(keyL + v);
+      float specSoft = pow(max(dot(n, hKey), 1e-5), mix(20.0, 96.0, isEyeball)) * (0.12 + 0.18 * sh);
+      float wrapKey = max((dot(n, keyL) + 0.42) / 1.42, 0.0) * (0.48 + 0.52 * sh);
+      vec3 clay = vec3(0.68, 0.48, 0.39);
+      if (u_quadMode == 3) clay = mix(clay, regionTint, 0.48);
+      vec3 sssTint = vec3(0.78, 0.42, 0.31) * pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 2.4) * 0.17;
+      col = clay * (0.19 + 0.09 * hemi + 0.68 * wrapKey + 0.26 * diffFill) * ao;
+      col += vec3(0.96, 0.88, 0.82) * specSoft * mix(1.0, 2.2, isEyeball) * ao + sssTint * ao;
+      col += vec3(0.86, 0.78, 0.72) * rim * 0.14 * ao;
+      if (u_quadMode > 0) col = mix(col, vec3(0.11, 0.06, 0.045), wireAlpha * 0.56);
+      if (u_quadMode == 1) {
+        col = mix(col, vec3(0.96, 0.80, 0.42), guideSeam * 0.48);
+        col = mix(col, vec3(0.96, 0.54, 0.20), primarySeam * 0.68);
+      }
+    } else {
+      // Zebra Curvature Reflection Mode
+      float band = sin(refl.y * 44.0 + refl.x * 10.0);
+      float stripe = smoothstep(-0.12, 0.12, band);
+      col = mix(vec3(0.07, 0.09, 0.12), vec3(0.92, 0.95, 1.0), stripe) * (0.55 + 0.45 * ao) * (0.75 + 0.25 * diffKey);
+      if (u_quadMode > 0) col = mix(col, vec3(0.18, 0.72, 1.0), wireAlpha * 0.38);
+    }
+  }
+
+  col = pow(max(col, vec3(1e-6)), vec3(0.4545));
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// =========================================================================
+// 3. PURE-JS HEAD SDF (1:1 PARITY FOR SHRINKWRAP & EXPORT)
+// =========================================================================
+const HeadSDF = (() => {
+  const clamp = (x, a, b) => (x < a ? a : (x > b ? b : x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const sq = (x) => x * x;
+  const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
+
+  function sminC2(a, b, k) {
+    const kk = k > 1e-5 ? k : 1e-5;
+    const h = Math.max(kk - Math.abs(a - b), 0.0) / kk;
+    return Math.min(a, b) - h * h * h * kk * (1.0 / 6.0);
+  }
+  function smaxC2(a, b, k) { return -sminC2(-a, -b, k); }
+  function ss(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+  }
+  function sdEllipsoid(px, py, pz, rx, ry, rz) {
+    const qx = px / rx, qy = py / ry, qz = pz / rz;
+    const k0 = Math.sqrt(qx * qx + qy * qy + qz * qz);
+    const wx = qx / rx, wy = qy / ry, wz = qz / rz;
+    const k1 = Math.sqrt(wx * wx + wy * wy + wz * wz);
+    return k0 * (k0 - 1.0) / (k1 > 1e-5 ? k1 : 1e-5);
+  }
+  function sdCapsule(px, py, pz, ax, ay, az, bx, by, bz, r1, r2) {
+    const bax = bx - ax, bay = by - ay, baz = bz - az;
+    const pax = px - ax, pay = py - ay, paz = pz - az;
+    const ba2 = bax * bax + bay * bay + baz * baz;
+    const h = clamp((pax * bax + pay * bay + paz * baz) / (ba2 > 1e-6 ? ba2 : 1e-6), 0.0, 1.0);
+    return len3(pax - bax * h, pay - bay * h, paz - baz * h) - (r1 + (r2 - r1) * h);
+  }
+
+  const EC_EYE = Math.cos(-0.095), ES_EYE = Math.sin(-0.095);
+  const EAC_EAR = Math.cos(0.19),  EAS_EAR = Math.sin(0.19);
+  const EFC_EAR = Math.cos(0.11),  EFS_EAR = Math.sin(0.11);
+  const ETC_EAR = Math.cos(0.245), ETS_EAR = Math.sin(0.245);
+  const NC_NOS  = Math.cos(0.46),  NS_NOS  = Math.sin(0.46);
+  const NPC_NOS = Math.cos(0.58),  NPS_NOS = Math.sin(0.58);
+  const UJ_L = Math.hypot(-0.935, 0.355);
+  const UJ_NY = -0.935 / UJ_L, UJ_NZ = 0.355 / UJ_L;
+  const BUST_L = Math.hypot(-0.96, -0.28);
+  const BUST_NY = -0.96 / BUST_L, BUST_NZ = -0.28 / BUST_L;
+
+  function evalRegion(region, px, py, pz) {
+    const hpx = px - HEAD_ORIGIN[0];
+    const hpy = py - HEAD_ORIGIN[1];
+    const hpz = pz - HEAD_ORIGIN[2];
+    const ax = Math.sqrt(hpx * hpx + 0.0000005);
+
+    if (region === 'eye') {
+      return len3(ax - 0.0318, hpy - 0.0012, hpz - 0.0622) - 0.0136;
+    }
+
+    const dCranium = sdEllipsoid(hpx, hpy - 0.022, hpz + 0.014, 0.0755, 0.088, 0.094) * 0.90;
+    const faceAxisZ = 0.011 + 0.014 * ss(0.040, -0.092, hpy);
+    const jawNarrow = mix(1.0, 0.72, ss(-0.020, -0.100, hpy));
+    const dFaceEgg = sdEllipsoid(hpx / jawNarrow, hpy + 0.013, hpz - faceAxisZ, 0.0715, 0.095, 0.0705) * 0.82 * jawNarrow;
+    let head = sminC2(dCranium, dFaceEgg, 0.030);
+
+    const dJaw  = sdCapsule(ax, hpy, hpz, 0.039, -0.062, 0.004, 0.010, -0.095, 0.056, 0.0155, 0.0120);
+    const dChin = sdEllipsoid(hpx, hpy + 0.094, hpz - 0.057, 0.0205, 0.0138, 0.0225) * 0.90;
+    const dMandible = sminC2(dJaw, dChin, 0.017);
+    head = sminC2(head, dMandible, 0.024);
+
+    const dRamus = sdCapsule(ax, hpy, hpz, 0.057, -0.016, -0.002, 0.041, -0.063, 0.005, 0.0155, 0.0145);
+    head = sminC2(head, sminC2(dRamus, dMandible, 0.018), 0.022);
+
+    const cheekJawBlend = Math.exp(-(sq((ax - 0.048) / 0.022) + sq((hpy + 0.046) / 0.025))) * ss(0.005, 0.050, hpz);
+    head -= 0.0012 * cheekJawBlend;
+
+    const underJawPlane = (hpy + 0.1035) * UJ_NY + (hpz - 0.0615) * UJ_NZ;
+    const underJawMask = ss(-0.018, 0.032, hpz);
+    head = smaxC2(head, underJawPlane - (1.0 - underJawMask) * 0.060, 0.016);
+
+    const dMuzzle = sdEllipsoid(hpx, hpy + 0.065, hpz - 0.063, 0.034, 0.023, 0.0225) * 0.88;
+    head = sminC2(head, dMuzzle, 0.022);
+
+    const frontFace = ss(0.010, 0.055, hpz);
+    const browY = 0.0215 + 0.0044 * Math.exp(-sq((ax - 0.036) / 0.016)) - 0.0030 * sq(ax / 0.052);
+    const browRidge = Math.exp(-sq((hpy - browY) / 0.0105)) * Math.exp(-sq((ax - 0.026) / 0.026));
+    const cheekApple = Math.exp(-(sq((ax - 0.037) / 0.026) + sq((hpy + 0.027) / 0.024)));
+    const mentoDip = Math.exp(-(sq(hpx / 0.020) + sq((hpy + 0.0845) / 0.0065))) * frontFace;
+    head += frontFace * (-0.0020 * browRidge - 0.0024 * cheekApple) + 0.0018 * mentoDip;
+
+    const dOrbit = sdEllipsoid(ax - 0.0322, hpy - 0.0024, hpz - 0.0796, 0.0232, 0.0148, 0.0124);
+    const dMedHollow = sdEllipsoid(ax - 0.0165, hpy - 0.0055, hpz - 0.0762, 0.0095, 0.0098, 0.0078);
+    head = smaxC2(head, -sminC2(dOrbit, dMedHollow, 0.0085), 0.0145);
+
+    const epx = ax - 0.0318, epy = hpy - 0.0012, epz = hpz - 0.0622;
+    const epTx = EC_EYE * epx - ES_EYE * epy;
+    const epTy = ES_EYE * epx + EC_EYE * epy;
+
+    const eyeHalfW = 0.0154;
+    const nxE = clamp(epTx / eyeHalfW, -1.25, 1.25);
+    const nxCl = clamp(nxE, -1.0, 1.0);
+    const archEnv = Math.max(0.0, 1.0 - nxE * nxE);
+    const canthusTilt = 0.00075 * nxCl;
+    const yUpperLid =  0.0061 * archEnv * (1.0 - 0.18 * nxCl) + canthusTilt;
+    const yLowerLid = -0.0041 * archEnv * (1.0 + 0.24 * nxCl) + canthusTilt;
+
+    const dLidDome = sdEllipsoid(epx, epy - 0.0005, epz - 0.0008, 0.0190, 0.0158, 0.0152) * 0.90;
+    const cxEye = clamp(epTx, -0.0148, 0.0150);
+    const nxC = cxEye / eyeHalfW;
+    const envC = Math.max(0.0, 1.0 - nxC * nxC);
+    const tiltC = 0.00075 * nxC;
+    const yUpRim =  0.0061 * envC * (1.0 - 0.18 * nxC) + tiltC + 0.00155;
+    const yLoRim = -0.0041 * envC * (1.0 + 0.24 * nxC) + tiltC - 0.00138;
+    const zUpRim = Math.sqrt(Math.max(0.000016, 0.0150 * 0.0150 - cxEye * cxEye - yUpRim * yUpRim)) + 0.00075;
+    const zLoRim = Math.sqrt(Math.max(0.000016, 0.0148 * 0.0148 - cxEye * cxEye - yLoRim * yLoRim)) + 0.00055;
+    const dUpMargin = len3(epTx - cxEye, (epTy - yUpRim) * 1.12, epz - zUpRim) - mix(0.00145, 0.00220, envC);
+    const dLoMargin = len3(epTx - cxEye, (epTy - yLoRim) * 1.18, epz - zLoRim) - mix(0.00130, 0.00188, envC);
+    head = sminC2(head, sminC2(dLidDome, Math.min(dUpMargin, dLoMargin), 0.0024), 0.0080);
+
+    const dAlmond2D = Math.max(epTy - yUpperLid, yLowerLid - epTy);
+    const dAperture2D = smaxC2(dAlmond2D, Math.abs(epTx) - 0.0156, 0.0015);
+    let dEyeAperture = smaxC2(dAperture2D, 0.0032 - epz, 0.0013);
+    const dMedPocket = sdEllipsoid(epTx + 0.0146, epTy + 0.0010, epz - 0.0090, 0.0032, 0.0018, 0.0044);
+    dEyeAperture = sminC2(dEyeAperture, dMedPocket, 0.0009);
+    head = smaxC2(head, -dEyeAperture, 0.00065);
+
+    const dCaruncle = sdEllipsoid(epTx + 0.0142, epTy + 0.0009, epz - 0.0070, 0.0019, 0.0012, 0.0015);
+    head = sminC2(head, dCaruncle, 0.00055);
+
+    const yCrease = 0.0098 * Math.max(0.0, 1.0 - 0.62 * nxE * nxE) - 0.0007 * nxCl + canthusTilt;
+    const lidZMask = ss(0.002, 0.010, epz);
+    const upperFold  = Math.exp(-sq((epTy - yCrease) / 0.00125)) * Math.exp(-sq(epTx / 0.0154)) * lidZMask;
+    const upperHood  = Math.exp(-sq((epTy - (yCrease + 0.0038)) / 0.0034)) * Math.exp(-sq((epTx - 0.0018) / 0.0175)) * lidZMask;
+    const lowerCush  = Math.exp(-sq((epTy - (yLowerLid - 0.0027)) / 0.00185)) * Math.exp(-sq(epTx / 0.0144)) * lidZMask;
+    const lowerFold  = Math.exp(-sq((epTy - (yLowerLid - 0.0056)) / 0.0022)) * Math.exp(-sq(epTx / 0.0150)) * ss(0.001, 0.010, epz);
+    const tearTrough = Math.exp(-sq((epTy + 0.0098 + 0.24 * epTx) / 0.0032)) * Math.exp(-sq((epTx + 0.0078) / 0.0108)) * ss(0.001, 0.010, epz);
+    head += 0.00185 * upperFold - 0.00115 * upperHood - 0.00085 * lowerCush + 0.00082 * lowerFold + 0.00060 * tearTrough;
+
+    let dEyeball = len3(epx, epy, epz) - 0.0136;
+    dEyeball = sminC2(dEyeball, len3(epx, epy, epz - 0.0062) - 0.0080, 0.0016);
+    head = sminC2(head, dEyeball, 0.00028);
+
+    // 1:1 Reference-Polished Nose
+    const dUpBridge = sdCapsule(hpx, hpy, hpz, 0.0,  0.0072, 0.0716, 0.0, -0.0125, 0.0846, 0.0033, 0.0039);
+    const dLoBridge = sdCapsule(hpx, hpy, hpz, 0.0, -0.0125, 0.0846, 0.0, -0.0306, 0.0956, 0.0038, 0.0046);
+    const dNoseWall = sdCapsule(hpx, hpy, hpz, 0.0, -0.0010, 0.0674, 0.0, -0.0368, 0.0816, 0.0074, 0.0098);
+    const dTipDome  = sdEllipsoid(ax - 0.0019, hpy + 0.0328, hpz - 0.0984, 0.0046, 0.0047, 0.0068);
+    const dInfratip = sdEllipsoid(hpx, hpy + 0.0370, hpz - 0.0950, 0.0044, 0.0039, 0.0058);
+    let dNose = sminC2(sminC2(dUpBridge, dLoBridge, 0.0046), dNoseWall, 0.0072);
+    dNose = sminC2(dNose, sminC2(dTipDome, dInfratip, 0.0036), 0.0044);
+    dNose = sminC2(dNose, sdCapsule(ax, hpy, hpz, 0.0038, -0.0020, 0.0730, 0.0098, -0.0348, 0.0830, 0.0031, 0.0044), 0.0046);
+    const dAla       = sdEllipsoid(ax - 0.0112, hpy + 0.0380, hpz - 0.0842, 0.0050, 0.0046, 0.0076);
+    const dAlarRim   = sdCapsule(ax, hpy, hpz, 0.0054, -0.0348, 0.0950, 0.0132, -0.0390, 0.0826, 0.0019, 0.0025);
+    const dColumella = sdCapsule(hpx, hpy, hpz, 0.0, -0.0378, 0.0946, 0.0, -0.0432, 0.0812, 0.0023, 0.0028);
+    dNose = sminC2(dNose, sminC2(dAla, dAlarRim, 0.0026), 0.0044);
+    dNose = sminC2(dNose, dColumella, 0.0030);
+
+    head = sminC2(head, dNose, mix(0.0032, 0.0110, ss(-0.040, -0.016, hpy)));
+    head += 0.00145 * Math.exp(-(sq(hpx / 0.0070) + sq((hpy - 0.0024) / 0.0076))) * frontFace;
+    head += 0.00085 * Math.exp(-(sq(hpx / 0.0048) + sq((hpy + 0.0242) / 0.0048))) * ss(0.084, 0.096, hpz);
+    head += 0.00115 * Math.exp(-(sq((ax - 0.0094) / 0.0034) + sq((hpy + 0.0332) / 0.0032))) * ss(0.079, 0.093, hpz);
+    head += 0.00215 * Math.exp(-(sq((ax - 0.0152) / 0.0029) + sq((hpy + 0.0380) / 0.0048))) * frontFace;
+    head += 0.00130 * Math.exp(-(sq(hpx / 0.0032) + sq((hpy + 0.0518) / 0.0058))) * frontFace;
+    head -= 0.00055 * Math.exp(-(sq((ax - 0.0047) / 0.0025) + sq((hpy + 0.0522) / 0.0055))) * frontFace;
+
+    const np0x = ax - 0.0064, np0y = hpy + 0.0406, np0z = hpz - 0.0876;
+    const np1x = NC_NOS * np0x + NS_NOS * np0z;
+    const np1z = -NS_NOS * np0x + NC_NOS * np0z;
+    const np2y = NPC_NOS * np0y + NPS_NOS * np1z;
+    const np2z = -NPS_NOS * np0y + NPC_NOS * np1z;
+    const narrowTip = mix(1.14, 0.58, ss(-0.004, 0.005, np2z));
+    const dNostril = sdEllipsoid(np1x / narrowTip, np2y, np2z, 0.0024, 0.0033, 0.0058) * Math.min(narrowTip, 1.0);
+    const dNasalAirway = sdCapsule(ax, hpy, hpz, 0.0063, -0.0402, 0.0870, 0.0048, -0.0305, 0.0755, 0.0024, 0.0033);
+    head = smaxC2(head, -sminC2(dNostril, dNasalAirway, 0.0016), 0.00095);
+
+    const mouthHalfW = 0.0252;
+    const cxU = clamp(hpx, -mouthHalfW, mouthHalfW);
+    const tU = Math.abs(cxU) / mouthHalfW;
+    const cupidBow = 0.0024 * Math.exp(-sq((Math.abs(cxU) - 0.0072) / 0.0050)) - 0.0012 * Math.exp(-sq(cxU / 0.0044));
+    const upperY = -0.0626 + cupidBow - 0.0052 * tU * tU;
+    const upperZ =  0.0846 - 1.75 * cxU * cxU + 0.0028 * Math.exp(-sq(cxU / 0.0120));
+    const dUpperLip = len3(hpx - cxU, (hpy - upperY) * 1.04, (hpz - upperZ) * 0.90) - mix(0.0064, 0.0019, tU * tU);
+
+    const lowerHalfW = 0.0234;
+    const cxL = clamp(hpx, -lowerHalfW, lowerHalfW);
+    const tL = Math.abs(cxL) / lowerHalfW;
+    const lowerY = -0.0722 + 0.0042 * tL * tL;
+    const lowerZ =  0.0836 - 1.75 * cxL * cxL + 0.0025 * Math.exp(-sq(cxL / 0.0145));
+    const dLowerLip = len3(hpx - cxL, (hpy - lowerY) * 1.06, (hpz - lowerZ) * 0.90) - mix(0.0074, 0.0019, tL * tL);
+
+    head = sminC2(head, sminC2(dUpperLip, dLowerLip, 0.0008), 0.0046);
+
+    const yPart = -0.0680 - 0.0010 * Math.exp(-sq(ax / 0.0085)) + 0.0004 * sq(clamp(ax / mouthHalfW, 0.0, 1.0));
+    const partLine = Math.exp(-sq((hpy - yPart) / 0.0010)) * (1.0 - ss(0.0190, 0.0258, ax)) * ss(0.068, 0.083, hpz);
+    const cornerTuck = Math.exp(-(sq((ax - 0.0254) / 0.0042) + sq((hpy + 0.0682) / 0.0036))) * ss(0.064, 0.078, hpz);
+    head += 0.0020 * partLine + 0.0013 * cornerTuck;
+
+    // 1:1 Reference-Polished Anatomical Ears
+    const e0x = ax - 0.0708, e0y = hpy + 0.0158, e0z = hpz + 0.0148;
+    const dEarBound = len3(e0x, e0y, e0z) - 0.044;
+    if (dEarBound < 0.018) {
+      const e1x = EAC_EAR * e0x + EAS_EAR * e0z;
+      const e1z = -EAS_EAR * e0x + EAC_EAR * e0z;
+      const earPx = EFC_EAR * e1x - EFS_EAR * e0y;
+      const e2y   = EFS_EAR * e1x + EFC_EAR * e0y;
+      const earPy = ETC_EAR * e2y - ETS_EAR * e1z;
+      const earPz = ETS_EAR * e2y + ETC_EAR * e1z;
+
+      const lobeTaper = mix(0.72, 1.05, ss(-0.023, 0.016, earPy));
+      let dEar = sminC2(
+        sdEllipsoid(earPx, earPy - 0.0012, (earPz + 0.0010) / lobeTaper, 0.0038, 0.0278, 0.0144) * Math.min(lobeTaper, 1.0),
+        sdEllipsoid(earPx + 0.0010, earPy + 0.0244, earPz - 0.0042, 0.0041, 0.0088, 0.0072),
+        0.0072
+      );
+      dEar = smaxC2(dEar, -sdEllipsoid(earPx + 0.0062, earPy - 0.0018, earPz + 0.0092, 0.0046, 0.0240, 0.0108), 0.0030);
+
+      const dConchaLo = sdEllipsoid(earPx - 0.0056, earPy + 0.0044, earPz - 0.0016, 0.0062, 0.0092, 0.0074);
+      const dConchaHi = sdEllipsoid(earPx - 0.0052, earPy - 0.0068, earPz - 0.0010, 0.0052, 0.0050, 0.0066);
+      const dScapha1  = sdCapsule(earPx, earPy, earPz, 0.0048, 0.0230, -0.0020, 0.0048,  0.0098, -0.0102, 0.0029, 0.0027);
+      const dScapha2  = sdCapsule(earPx, earPy, earPz, 0.0048, 0.0098, -0.0102, 0.0040, -0.0095, -0.0090, 0.0027, 0.0021);
+      const dTriFossa = sdEllipsoid(earPx - 0.0052, earPy - 0.0154, earPz - 0.0018, 0.0040, 0.0044, 0.0044);
+      const dScapha   = sminC2(sminC2(dScapha1, dScapha2, 0.0020), dTriFossa, 0.0022);
+      dEar = smaxC2(dEar, -sminC2(sminC2(dConchaLo, dConchaHi, 0.0032), dScapha, 0.0024), 0.0028);
+
+      const dH0 = sdCapsule(earPx, earPy, earPz, 0.0015,  0.0016, -0.0002, 0.0035,  0.0076,  0.0094, 0.0018, 0.0024);
+      const dH1 = sdCapsule(earPx, earPy, earPz, 0.0035,  0.0076,  0.0094, 0.0037,  0.0220,  0.0072, 0.0024, 0.0028);
+      const dH2 = sdCapsule(earPx, earPy, earPz, 0.0037,  0.0220,  0.0072, 0.0035,  0.0280, -0.0036, 0.0028, 0.0030);
+      const dH3 = sdCapsule(earPx, earPy, earPz, 0.0035,  0.0280, -0.0036, 0.0035,  0.0142, -0.0138, 0.0030, 0.0028);
+      const dH4 = sdCapsule(earPx, earPy, earPz, 0.0035,  0.0142, -0.0138, 0.0027, -0.0075, -0.0124, 0.0028, 0.0023);
+      const dH5 = sdCapsule(earPx, earPy, earPz, 0.0027, -0.0075, -0.0124, 0.0008, -0.0202, -0.0032, 0.0023, 0.0017);
+      const dHelix = sminC2(sminC2(sminC2(dH0, dH1, 0.0018), sminC2(dH2, dH3, 0.0020), 0.0020), sminC2(dH4, dH5, 0.0018), 0.0020);
+      dEar = sminC2(dEar, dHelix, 0.0022);
+
+      const dAH1 = sdCapsule(earPx, earPy, earPz, 0.0032, -0.0110, -0.0026, 0.0048,  0.0038, -0.0065, 0.0023, 0.0029);
+      const dAH2 = sdCapsule(earPx, earPy, earPz, 0.0048,  0.0038, -0.0065, 0.0044,  0.0126, -0.0042, 0.0029, 0.0027);
+      const dAHS = sdCapsule(earPx, earPy, earPz, 0.0044,  0.0126, -0.0042, 0.0029,  0.0218,  0.0004, 0.0027, 0.0022);
+      const dAHI = sdCapsule(earPx, earPy, earPz, 0.0044,  0.0126, -0.0042, 0.0032,  0.0106,  0.0064, 0.0024, 0.0018);
+      const dAntihelix = sminC2(sminC2(dAH1, dAH2, 0.0022), sminC2(dAHS, dAHI, 0.0020), 0.0022);
+      dEar = sminC2(dEar, dAntihelix, 0.0025);
+
+      const dTragus     = sdEllipsoid(earPx - 0.0024, earPy + 0.0054, earPz - 0.0096, 0.0031, 0.0050, 0.0032);
+      const dAntitragus = sdEllipsoid(earPx - 0.0036, earPy + 0.0126, earPz + 0.0012, 0.0028, 0.0032, 0.0034);
+      dEar = sminC2(dEar, Math.min(dTragus, dAntitragus), 0.0024);
+
+      const dCanal = sdCapsule(earPx, earPy, earPz, 0.0040, -0.0054, 0.0048, -0.0090, -0.0042, 0.0030, 0.0034, 0.0027);
+      const dNotch = sdCapsule(earPx, earPy, earPz, 0.0054, -0.0104, 0.0044,  0.0020, -0.0162, 0.0040, 0.0023, 0.0020);
+      dEar = smaxC2(dEar, -sminC2(dCanal, dNotch, 0.0014), 0.0013);
+
+      head = sminC2(head, dEar, mix(0.0035, 0.0085, ss(-0.004, 0.010, earPz)));
+    } else if (dEarBound < head) {
+      head = dEarBound;
+    }
+
+    const dNeck = sdCapsule(hpx, hpy, hpz, 0.0, -0.072, -0.014, 0.0, -0.205, -0.018, 0.0415, 0.0465);
+    const dSCM  = sdCapsule(ax, hpy, hpz, 0.015, -0.196, 0.028, 0.044, -0.042, -0.022, 0.0075, 0.0078);
+    const dTrap = sdCapsule(ax, hpy, hpz, 0.034, -0.160, -0.022, 0.095, -0.210, -0.018, 0.025, 0.027);
+    let dBust = sminC2(sminC2(dNeck, dSCM, 0.024), dTrap, 0.030);
+    dBust = smaxC2(dBust, (hpy + 0.190) * BUST_NY + (hpz + 0.010) * BUST_NZ, 0.010);
+
+    return sminC2(head, dBust, mix(0.032, 0.011, ss(-0.025, 0.035, hpz)));
+  }
+
+  const _g = new Float64Array(3);
+  function calcGradient(x, y, z, outGrad, region = 'head') {
+    const h = 0.00032;
+    const d1 = evalRegion(region, x + h, y - h, z - h);
+    const d2 = evalRegion(region, x - h, y - h, z + h);
+    const d3 = evalRegion(region, x - h, y + h, z - h);
+    const d4 = evalRegion(region, x + h, y + h, z + h);
+    const gx = d1 - d2 - d3 + d4;
+    const gy = -d1 - d2 + d3 + d4;
+    const gz = -d1 + d2 - d3 + d4;
+    const inv = 1.0 / (Math.hypot(gx, gy, gz) || 1.0);
+    outGrad[0] = gx * inv;
+    outGrad[1] = gy * inv;
+    outGrad[2] = gz * inv;
+    return outGrad;
+  }
+
+  function projectPoint(pt, outPt, region = 'head', maxIter = 9, maxStep = 0.006, refNormal = null) {
+    let x = pt[0], y = pt[1], z = pt[2];
+    for (let i = 0; i < maxIter; i++) {
+      const d = evalRegion(region, x, y, z);
+      if (Math.abs(d) < 1e-5) break;
+      calcGradient(x, y, z, _g, region);
+      if (refNormal) {
+        const align = refNormal[0] * _g[0] + refNormal[1] * _g[1] + refNormal[2] * _g[2];
+        if (align < 0.12 && Math.abs(d) > 0.005) break;
+      }
+      const step = clamp(d * 0.80, -maxStep, maxStep);
+      x -= _g[0] * step;
+      y -= _g[1] * step;
+      z -= _g[2] * step;
+    }
+    outPt[0] = x; outPt[1] = y; outPt[2] = z;
+    return Math.abs(evalRegion(region, x, y, z));
+  }
+
+  return { evalRegion, calcGradient, projectPoint };
+})();
+
+// =========================================================================
+// 4. HEAD-ONLY WATERTIGHT ALL-QUAD CAGE WITH INNER MOUTH BAG & 2-BONE SKINNING
+//    Guaranteed Invariants:
+//      • 100% pure quads, closed watertight manifold (Euler χ = 2)
+//      • 4-ring extruded inner mouth bag sealed at back throat (zero holes!)
+//      • Exact 2-bone forward skinning (Bone_LowerJaw + Bone_UpperLip) live at 60 FPS
+//      • Exports true rigged glTF 2.0 .GLB (JOINTS_0, WEIGHTS_0, skins) & posed .OBJ
+//      • Draws live 3D 2-Bone Skeleton Overlay (Cyan Jaw + Gold Upper Lip)
+// =========================================================================
+const HeadCage = (() => {
+  const NU = 24;
+  // 19 Rings from bust base (k=0) through Face Lab jawline, mouth, eyes, to cranial crown (k=18)
+  const RING_SPEC = [
+    // [yFront, ySide, yBack, frontFocus]
+    [1.490, 1.492, 1.496, 0.05], // k=0  Bust base rim -> 6x6 quad cap
+    [1.514, 1.516, 1.520, 0.12], // k=1  Mid neck
+    [1.536, 1.539, 1.542, 0.20], // k=2  Collar loop
+    [1.551, 1.556, 1.558, 0.30], // k=3  Neck-tuck loop 1
+    [1.563, 1.574, 1.574, 0.50], // k=4  Neck-tuck loop 2
+    [1.573, 1.602, 1.590, 0.72], // k=5  Jawline cushion #2
+    [1.582, 1.618, 1.606, 0.92], // k=6  Front jawline primary #1
+    [1.591, 1.627, 1.620, 1.00], // k=7  Mentolabial / lower cheek
+    [1.595, 1.634, 1.634, 1.00], // k=8  Mouth lower border
+    [1.603, 1.642, 1.648, 1.00], // k=9  Mouth corner / parting level
+    [1.616, 1.650, 1.662, 1.00], // k=10 Subnasale / mouth upper border
+    [1.635, 1.658, 1.676, 1.00], // k=11 Nose tip & alar wings
+    [1.651, 1.665, 1.690, 1.00], // k=12 Mid-nose bridge
+    [1.661, 1.672, 1.703, 1.00], // k=13 Eye lower border
+    [1.672, 1.680, 1.716, 0.96], // k=14 Eye canthus / pupil
+    [1.687, 1.694, 1.729, 0.88], // k=15 Eye upper border / brow
+    [1.708, 1.714, 1.742, 0.70], // k=16 Lower forehead
+    [1.732, 1.736, 1.755, 0.45], // k=17 Upper forehead
+    [1.756, 1.758, 1.766, 0.20]  // k=18 Cranial crown rim -> 6x6 quad cap
+  ];
+
+  const clamp = (x, a, b) => (x < a ? a : (x > b ? b : x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const sq = (x) => x * x;
+  const ss = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+  };
+  const edgeKey = (a, b) => (a < b ? a : b) * 65536 + (a < b ? b : a);
+  const pickRegion = (a, b) => {
+    if (a === 'mouthbag' || b === 'mouthbag') return 'mouthbag';
+    return (a === 'head' || b === 'head') ? 'head' : 'eye';
+  };
+
+  let s1State = null;
+  let s2State = null;
+  let uploadedTag = '';
+  let lastPoseSig = '';
+  let cageGL = null;
+
+  // Live 2-bone forward skinning math (1:1 match with GLSL shader!)
+  function computeBoneWeightsForMesh(mesh) {
+    const V = mesh.pos.length / 3;
+    const p = mesh.pos;
+    const wUpper = new Float32Array(V);
+    const wJaw   = new Float32Array(V);
+    const wRound = new Float32Array(V);
+
+    for (let v = 0; v < V; v++) {
+      const o = v * 3;
+      const hx = p[o] - HEAD_ORIGIN[0];
+      const hy = p[o + 1] - HEAD_ORIGIN[1];
+      const hz = p[o + 2] - HEAD_ORIGIN[2];
+      const ax = Math.abs(hx);
+      const isBag = (mesh.region[v] === 'mouthbag');
+
+      // Bone 1 (LowerJaw) smooth skinning weight
+      const yFade = isBag
+        ? (1.0 - ss(-0.072, -0.062, hy))
+        : (1.0 - ss(-0.071, -0.044, hy));
+      const neckKeep = ss(-0.118, -0.095, hy);
+      const zFront   = isBag ? ss(0.028, 0.044, hz) : ss(-0.004, 0.042, hz);
+      const xCheek   = isBag ? 1.0 : (1.0 - ss(0.036, 0.068, ax));
+      const wj = clamp(yFade * neckKeep * zFront * (0.28 + 0.72 * xCheek), 0.0, 1.0);
+
+      // Bone 2 (UpperLip) smooth skinning weight (philtrum + upper vermilion lip)
+      const upY = ss(-0.0685, -0.063, hy) * (1.0 - ss(-0.055, -0.043, hy));
+      const upX = 1.0 - ss(0.012, 0.031, ax);
+      const upZ = ss(0.062, 0.082, hz);
+      const wu = clamp(upY * upX * upZ * (1.0 - wj), 0.0, 1.0);
+
+      // Corner & lip-rounding weight
+      const rZone = ss(0.064, 0.082, hz) * (1.0 - ss(0.014, 0.035, ax)) * ss(-0.084, -0.072, hy) * (1.0 - ss(-0.060, -0.048, hy));
+
+      wJaw[v] = wj;
+      wUpper[v] = wu;
+      wRound[v] = clamp(rZone, 0.0, 1.0);
+    }
+    mesh.restPos = new Float32Array(p);
+    mesh.wJaw = wJaw;
+    mesh.wUpper = wUpper;
+    mesh.wRound = wRound;
+  }
+
+  function applyTwoBonePoseToMesh(mesh, pose) {
+    if (!mesh.restPos) computeBoneWeightsForMesh(mesh);
+    const rp = mesh.restPos, out = mesh.pos;
+    const V = rp.length / 3;
+    const aJ = pose.jawOpen * JAW_MAX_RAD;
+    const yawJ = pose.jawSide * JAW_YAW_RAD;
+    const caJ = Math.cos(aJ), saJ = Math.sin(aJ);
+    const cyJ = Math.cos(yawJ), syJ = Math.sin(yawJ);
+    const slideY = -0.0010 * pose.jawOpen;
+    const slideZ =  0.0075 * pose.jawOpen;
+
+    const aU = -pose.upperLift * UPPER_MAX_RAD; // negative X-rot lifts +Z upward (+Y)
+    const caU = Math.cos(aU), saU = Math.sin(aU);
+    const uFwd = 0.0025 * Math.max(pose.upperLift, 0.0);
+    const roundP = Math.max(pose.lipRound, 0.0);
+    const wideP  = Math.max(-pose.lipRound, 0.0);
+
+    for (let v = 0; v < V; v++) {
+      const o = v * 3;
+      const wj = mesh.wJaw[v], wu = mesh.wUpper[v], wr = mesh.wRound[v];
+      if (wj < 1e-4 && wu < 1e-4 && wr < 1e-4) {
+        out[o] = rp[o]; out[o + 1] = rp[o + 1]; out[o + 2] = rp[o + 2];
+        continue;
+      }
+      const hx = rp[o] - HEAD_ORIGIN[0];
+      const hy = rp[o + 1] - HEAD_ORIGIN[1];
+      const hz = rp[o + 2] - HEAD_ORIGIN[2];
+
+      // Bone 1 transform (LowerJaw)
+      let jx = hx - JAW_PIVOT_L[0], jy = hy - JAW_PIVOT_L[1], jz = hz - JAW_PIVOT_L[2];
+      const jy1 = caJ * jy - saJ * jz;
+      const jz1 = saJ * jy + caJ * jz;
+      const jx2 = cyJ * jx - syJ * jz1;
+      const jz2 = syJ * jx + cyJ * jz1;
+      const pxJ = jx2 + JAW_PIVOT_L[0];
+      const pyJ = jy1 + JAW_PIVOT_L[1] + slideY;
+      const pzJ = jz2 + JAW_PIVOT_L[2] + slideZ;
+
+      // Bone 2 transform (UpperLip)
+      const ux = hx - UPPER_PIVOT_L[0], uy = hy - UPPER_PIVOT_L[1], uz = hz - UPPER_PIVOT_L[2];
+      const uy1 = caU * uy - saU * uz;
+      const uz1 = saU * uy + caU * uz;
+      const pxU = ux + UPPER_PIVOT_L[0];
+      const pyU = uy1 + UPPER_PIVOT_L[1];
+      const pzU = uz1 + UPPER_PIVOT_L[2] + uFwd;
+
+      const wRoot = Math.max(0.0, 1.0 - wj - wu);
+      let fx = wRoot * hx + wj * pxJ + wu * pxU;
+      let fy = wRoot * hy + wj * pyJ + wu * pyU;
+      let fz = wRoot * hz + wj * pzJ + wu * pzU;
+
+      // Lip rounding ("OO") / wide smile ("EE")
+      fx *= (1.0 - 0.18 * roundP * wr + 0.12 * wideP * wr);
+      fz += 0.0045 * roundP * wr;
+
+      out[o]     = fx + HEAD_ORIGIN[0];
+      out[o + 1] = fy + HEAD_ORIGIN[1];
+      out[o + 2] = fz + HEAD_ORIGIN[2];
+    }
+  }
+
+  function buildStage1Seed() {
+    const pos = [];
+    const region = [];
+    const side = [];
+    const symPair = [];
+    const pinW = [];
+    const quads = [];
+
+    const addV = (x, y, z, reg = 'head', s = 0, pw = 0.16) => {
+      const id = pos.length / 3;
+      pos.push(x, y, z);
+      region.push(reg);
+      side.push(s);
+      symPair.push(id);
+      pinW.push(pw);
+      return id;
+    };
+    const pairSym = (r, l) => { symPair[r] = l; symPair[l] = r; };
+
+    // 1. Head & Neck Shell Rings
+    const H = [];
+    for (let k = 0; k < RING_SPEC.length; k++) {
+      const sp = RING_SPEC[k];
+      const yF = sp[0], yS = sp[1], yB = sp[2], frontFocus = sp[3];
+      const row = new Array(NU).fill(-1);
+      for (let u = 0; u < NU; u++) {
+        const inEyeInt   = (k === 14) && (u === 2 || u === 22);
+        const inMouthInt = (k === 9)  && (u === 23 || u === 0 || u === 1);
+        if (inEyeInt || inMouthInt) continue;
+
+        const baseAng = (u / NU) * Math.PI * 2.0;
+        const ang = baseAng - (0.145 * frontFocus) * Math.sin(baseAng);
+        const sx = Math.sin(ang), cz = Math.cos(ang);
+        const frontW = ss(-0.15, 0.85, cz);
+        const backW  = ss(0.15, -0.85, cz);
+        const sideW  = Math.max(0.0, 1.0 - frontW - backW);
+        const py = yF * frontW + yS * sideW + yB * backW;
+
+        const hBlend = ss(1.545, 1.612, py);
+        const hy = py - HEAD_ORIGIN[1];
+        const headFactor = Math.sqrt(Math.max(0.06, 1.0 - sq(hy / 0.112)));
+        const jawTaper = mix(1.0, 0.78, ss(1.65, 1.57, py) * frontW);
+        const tuckScale = (k === 3 || k === 4) ? mix(1.0, k === 3 ? 0.88 : 0.94, frontW) : 1.0;
+        const rx = mix(0.045, 0.0755 * headFactor * jawTaper + 0.004, hBlend) * tuckScale;
+        const rz = mix(0.046, 0.092 * headFactor + 0.004, hBlend) * tuckScale;
+        const zC = mix(-0.008, 0.008 - 0.011 * ss(1.66, 1.76, py), hBlend);
+
+        const isMid = (u === 0 || u === 12);
+        let vx = isMid ? 0.0 : rx * sx;
+        let vz = zC + rz * cz;
+        let pw = (k <= 4) ? 0.13 : ((k === 5 || k === 6) ? 0.10 : 0.16);
+
+        if (k === 11 && u === 0) { vz = 0.106; pw = 0.04; }
+        else if (k === 11 && (u === 1 || u === 23)) { vx = (u === 1 ? 0.0155 : -0.0155); vz = 0.093; pw = 0.06; }
+        else if (k === 12 && u === 0) { vz = 0.093; pw = 0.05; }
+        else if (k === 13 && u === 0) { vz = 0.082; pw = 0.06; }
+        else if (k === 10 && u === 0) { vz = 0.089; pw = 0.05; }
+        else if ((k === 5 || k === 6) && frontW > 0.35) { pw = 0.08; }
+
+        row[u] = addV(vx, py, vz, 'head', isMid ? 0 : (u < 12 ? 1 : -1), pw);
+      }
+      for (let u = 1; u < 12; u++) {
+        if (row[u] !== -1 && row[NU - u] !== -1) pairSym(row[u], row[NU - u]);
+      }
+      H.push(row);
+    }
+
+    for (let k = 0; k < H.length - 1; k++) {
+      for (let u = 0; u < NU; u++) {
+        const inREye  = (k === 13 || k === 14) && (u === 1 || u === 2);
+        const inLEye  = (k === 13 || k === 14) && (u === 21 || u === 22);
+        const inMouth = (k === 8  || k === 9)  && (u === 22 || u === 23 || u === 0 || u === 1);
+        if (inREye || inLEye || inMouth) continue;
+        const un = (u + 1) % NU;
+        quads.push([H[k][u], H[k][un], H[k + 1][un], H[k + 1][u]]);
+      }
+    }
+
+    // 2. Concentric 2-Ring Mouth & Vermilion Lip Loops (Cleanly structured for Step 2 Mouth Bag!)
+    const mOuter = [
+      H[8][22], H[8][23], H[8][0], H[8][1], H[8][2], H[9][2],
+      H[10][2], H[10][1], H[10][0], H[10][23], H[10][22], H[9][22]
+    ];
+    const mRing1Spec = [
+      [-0.030, 1.592], [-0.016, 1.588], [0.000, 1.587], [0.016, 1.588], [0.030, 1.592], [0.032, 1.603],
+      [ 0.030, 1.615], [ 0.016, 1.618], [0.000, 1.617], [-0.016, 1.618], [-0.030, 1.615], [-0.032, 1.603]
+    ];
+    const mRing2Spec = [
+      [-0.0205, 1.5975], [-0.0090, 1.5940], [0.000, 1.5932], [0.0090, 1.5940], [0.0205, 1.5975], [0.0252, 1.6028],
+      [ 0.0205, 1.6068], [ 0.0076, 1.6112], [0.000, 1.6096], [-0.0076, 1.6112], [-0.0205, 1.6068], [-0.0252, 1.6028]
+    ];
+    const buildMouthRing = (spec, zBase, zArch, pw) => {
+      const ring = new Array(12);
+      for (let m = 0; m < 12; m++) {
+        const mx = spec[m][0], my = spec[m][1];
+        const isMid = (m === 2 || m === 8);
+        const sFlag = isMid ? 0 : (mx > 0 ? 1 : -1);
+        ring[m] = addV(isMid ? 0.0 : mx, my, zBase - zArch * mx * mx, 'head', sFlag, pw);
+      }
+      for (let m = 0; m < 12; m++) {
+        const mir = (4 - m + 12) % 12;
+        if (m < mir) pairSym(ring[m], ring[mir]);
+      }
+      return ring;
+    };
+    const mR1 = buildMouthRing(mRing1Spec, 0.091, 1.55, 0.09);
+    const mR2 = buildMouthRing(mRing2Spec, 0.098, 1.75, 0.045);
+    const mLoops = [mOuter, mR1, mR2];
+    for (let li = 0; li < 2; li++) {
+      const L0 = mLoops[li], L1 = mLoops[li + 1];
+      for (let m = 0; m < 12; m++) {
+        const mn = (m + 1) % 12;
+        quads.push([L0[m], L0[mn], L1[mn], L1[m]]);
+      }
+    }
+    // Extrude mR2 inward into a watertight 4-ring anatomical Mouth Bag (zero holes, χ = 2!)
+    const bagSpec = [
+      // [xScale, yBot, yTop, zBase, zArch]
+      [0.92, 1.5998, 1.6062, 0.088, 1.40], // Inner wet lip roll
+      [0.98, 1.5955, 1.6125, 0.074, 1.05], // Anterior vestibule behind teeth
+      [1.04, 1.5920, 1.6180, 0.056, 0.70], // Mid buccal oral cavity
+      [0.82, 1.5950, 1.6160, 0.038, 0.30]  // Posterior oropharynx / throat rim
+    ];
+    let prevBag = mR2;
+    for (let bi = 0; bi < bagSpec.length; bi++) {
+      const bs = bagSpec[bi];
+      const ring = new Array(12);
+      for (let m = 0; m < 12; m++) {
+        const refX = mRing2Spec[m][0] * bs[0];
+        const isMid = (m === 2 || m === 8);
+        const isCorner = (m === 5 || m === 11);
+        const isUpper = (m >= 6 && m <= 10);
+        const yMidBag = 0.5 * (bs[1] + bs[2]);
+        const my = isCorner ? yMidBag : (isUpper ? bs[2] : bs[1]);
+        const sFlag = isMid ? 0 : (refX > 0 ? 1 : -1);
+        ring[m] = addV(isMid ? 0.0 : refX, my, bs[3] - bs[4] * refX * refX, 'mouthbag', sFlag, 0.0);
+      }
+      for (let m = 0; m < 12; m++) {
+        const mir = (4 - m + 12) % 12;
+        if (m < mir) pairSym(ring[m], ring[mir]);
+      }
+      for (let m = 0; m < 12; m++) {
+        const mn = (m + 1) % 12;
+        quads.push([prevBag[m], prevBag[mn], ring[mn], ring[m]]);
+      }
+      prevBag = ring;
+    }
+    // Seal posterior throat wall of mouth bag (watertight!)
+    const mInL = addV(-0.0095, 1.6055, 0.034, 'mouthbag', -1, 0.0);
+    const mInC = addV( 0.0000, 1.6055, 0.033, 'mouthbag',  0, 0.0);
+    const mInR = addV( 0.0095, 1.6055, 0.034, 'mouthbag',  1, 0.0);
+    pairSym(mInR, mInL);
+    const mG = [
+      [prevBag[0],  prevBag[1], prevBag[2], prevBag[3], prevBag[4]],
+      [prevBag[11], mInL,       mInC,       mInR,       prevBag[5]],
+      [prevBag[10], prevBag[9], prevBag[8], prevBag[7], prevBag[6]]
+    ];
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 4; c++) {
+        quads.push([mG[r][c], mG[r][c + 1], mG[r + 1][c + 1], mG[r + 1][c]]);
+      }
+    }
+
+    // 3. Concentric 2-Ring Almond Eye Masks + Eyeball Sclera
+    const rEyeOuter = [H[13][1],  H[13][2],  H[13][3],  H[14][3],  H[15][3],  H[15][2],  H[15][1],  H[14][1]];
+    const lEyeOuter = [H[13][21], H[13][22], H[13][23], H[14][23], H[15][23], H[15][22], H[15][21], H[14][21]];
+    const eyeSlots = [
+      [-0.68, -0.78], [0.00, -1.00], [0.68, -0.78], [1.00, 0.00],
+      [ 0.68,  0.78], [0.00,  1.00], [-0.68, 0.78], [-1.00, 0.00]
+    ];
+    const ecEye = Math.cos(0.110), esEye = Math.sin(0.110);
+    const buildEyeRingPair = (rx, ryUp, ryDn, zDome, zFall, pw) => {
+      const rRing = new Array(8), lRing = new Array(8);
+      for (let m = 0; m < 8; m++) {
+        const tx = eyeSlots[m][0], ty = eyeSlots[m][1];
+        const lx = tx * rx;
+        const ly = ty * (ty >= 0 ? ryUp : ryDn);
+        const vx = 0.0315 + (ecEye * lx - esEye * ly);
+        const vy = 1.6720 + (esEye * lx + ecEye * ly);
+        const vz = 0.0704 + zDome * Math.sqrt(Math.max(0.14, 1.0 - zFall * (tx * tx + ty * ty)));
+        const li = (2 - m + 8) % 8;
+        rRing[m]  = addV( vx, vy, vz, 'head',  1, pw);
+        lRing[li] = addV(-vx, vy, vz, 'head', -1, pw);
+        pairSym(rRing[m], lRing[li]);
+      }
+      return [rRing, lRing];
+    };
+    const [rEyeR1, lEyeR1] = buildEyeRingPair(0.0195, 0.0108, 0.0086, 0.0165, 0.52, 0.08);
+    const [rEyeR2, lEyeR2] = buildEyeRingPair(0.0146, 0.0064, 0.0044, 0.0155, 0.62, 0.04);
+    const rEyeLoops = [rEyeOuter, rEyeR1, rEyeR2];
+    const lEyeLoops = [lEyeOuter, lEyeR1, lEyeR2];
+    for (let li = 0; li < 2; li++) {
+      for (let m = 0; m < 8; m++) {
+        const mn = (m + 1) & 7;
+        quads.push([rEyeLoops[li][m], rEyeLoops[li][mn], rEyeLoops[li + 1][mn], rEyeLoops[li + 1][m]]);
+        quads.push([lEyeLoops[li][m], lEyeLoops[li][mn], lEyeLoops[li + 1][mn], lEyeLoops[li + 1][m]]);
+      }
+    }
+    const rPupil = addV( 0.0315, 1.6720, 0.0840, 'eye',  1, 0.03);
+    const lPupil = addV(-0.0315, 1.6720, 0.0840, 'eye', -1, 0.03);
+    pairSym(rPupil, lPupil);
+    const sealEye = (E2, pup) => {
+      const g = [[E2[0], E2[1], E2[2]], [E2[7], pup, E2[3]], [E2[6], E2[5], E2[4]]];
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 2; c++) {
+          quads.push([g[r][c], g[r][c + 1], g[r + 1][c + 1], g[r + 1][c]]);
+        }
+      }
+    };
+    sealEye(rEyeR2, rPupil);
+    sealEye(lEyeR2, lPupil);
+
+    // 4. Watertight 6×6 Cranial Crown Cap (top) & 6×6 Bust Base Cap (bottom)
+    //    Verified CCW outward normals on both top (+Y) and bottom (-Y)!
+    function addGridCap(loop, K, reverseLoop, shift, yBump) {
+      const N = 4 * K;
+      const P = new Array(N);
+      for (let m = 0; m < N; m++) {
+        const idx = reverseLoop ? (N - m + shift) % N : (m + shift) % N;
+        P[m] = loop[idx];
+      }
+      const G = Array.from({ length: K + 1 }, () => new Array(K + 1).fill(-1));
+      for (let c = 0; c < K; c++) G[0][c] = P[c];
+      for (let r = 0; r < K; r++) G[r][K] = P[K + r];
+      for (let c = 0; c < K; c++) G[K][K - c] = P[2 * K + c];
+      for (let r = 0; r < K; r++) G[K - r][0] = P[3 * K + r];
+
+      for (let r = 1; r < K; r++) {
+        const v = r / K;
+        for (let c = 1; c < K; c++) {
+          const u = c / K;
+          const b = G[0][c], t = G[K][c], l = G[r][0], rt = G[r][K];
+          const bl = G[0][0], br = G[0][K], tl = G[K][0], tr = G[K][K];
+          const interp = (k) =>
+            (1 - v) * pos[b * 3 + k] + v * pos[t * 3 + k] + (1 - u) * pos[l * 3 + k] + u * pos[rt * 3 + k]
+            - ((1 - u) * (1 - v) * pos[bl * 3 + k] + u * (1 - v) * pos[br * 3 + k] + (1 - u) * v * pos[tl * 3 + k] + u * v * pos[tr * 3 + k]);
+          const px = interp(0);
+          const py = interp(1);
+          const pz = interp(2);
+          const sFlag = (c === K / 2) ? 0 : (px >= 0 ? 1 : -1);
+          const d2 = sq((r - K / 2) / (K / 2)) + sq((c - K / 2) / (K / 2));
+          G[r][c] = addV(sFlag === 0 ? 0.0 : px, py + yBump * Math.max(0.0, 1.0 - d2 * 0.55), pz, 'head', sFlag, 0.18);
+        }
+      }
+      for (let r = 1; r < K; r++) {
+        for (let c = 1; c < K / 2; c++) {
+          const a = G[r][c], b = G[r][K - c];
+          if (side[a] > 0) pairSym(a, b);
+          else pairSym(b, a);
+        }
+      }
+      for (let r = 0; r < K; r++) {
+        for (let c = 0; c < K; c++) {
+          quads.push([G[r][c], G[r][c + 1], G[r + 1][c + 1], G[r + 1][c]]);
+        }
+      }
+    }
+    addGridCap(H[H.length - 1], 6, false, 21, +0.014);
+    addGridCap(H[0],            6, true,   3, -0.008);
+
+    return { pos: new Float32Array(pos), region, side, symPair, pinW, quads };
+  }
+
+  function analyzeTopology(mesh) {
+    const V = mesh.pos.length / 3;
+    const F = mesh.quads.length;
+    const edgeRec = new Map();
+    const adj = Array.from({ length: V }, () => []);
+    const valence = new Int32Array(V);
+
+    for (let f = 0; f < F; f++) {
+      const q = mesh.quads[f];
+      for (let k = 0; k < 4; k++) {
+        const a = q[k], b = q[(k + 1) & 3];
+        const key = edgeKey(a, b);
+        const dir = a < b ? 1 : -1;
+        let rec = edgeRec.get(key);
+        if (!rec) {
+          rec = { a: a < b ? a : b, b: a < b ? b : a, count: 1, dirSum: dir };
+          edgeRec.set(key, rec);
+        } else {
+          rec.count++;
+          rec.dirSum += dir;
+        }
+      }
+    }
+
+    const E = edgeRec.size;
+    const uniqueEdges = new Int32Array(E * 2);
+    let openEdges = 0, nonManifoldEdges = 0, flippedEdges = 0, ei = 0;
+    edgeRec.forEach((rec) => {
+      uniqueEdges[ei * 2] = rec.a;
+      uniqueEdges[ei * 2 + 1] = rec.b;
+      ei++;
+      adj[rec.a].push(rec.b);
+      adj[rec.b].push(rec.a);
+      valence[rec.a]++;
+      valence[rec.b]++;
+      if (rec.count === 1) openEdges++;
+      else if (rec.count > 2) nonManifoldEdges++;
+      else if (rec.dirSum !== 0) flippedEdges++;
+    });
+
+    let n3 = 0, n4 = 0, n5 = 0;
+    for (let v = 0; v < V; v++) {
+      if (valence[v] === 3) n3++;
+      else if (valence[v] === 4) n4++;
+      else if (valence[v] === 5) n5++;
+    }
+    return { V, E, F, euler: V - E + F, openEdges, nonManifoldEdges, flippedEdges, valence, n3, n4, n5, adj, uniqueEdges };
+  }
+
+  function computeNormalsAndVolume(mesh) {
+    const p = mesh.pos;
+    const V = p.length / 3;
+    const normals = new Float32Array(p.length);
+    let vol6 = 0.0;
+    for (let f = 0; f < mesh.quads.length; f++) {
+      const q = mesh.quads[f];
+      const i0 = q[0] * 3, i1 = q[1] * 3, i2 = q[2] * 3, i3 = q[3] * 3;
+      const ax = p[i1] - p[i0], ay = p[i1 + 1] - p[i0 + 1], az = p[i1 + 2] - p[i0 + 2];
+      const bx = p[i2] - p[i0], by = p[i2 + 1] - p[i0 + 1], bz = p[i2 + 2] - p[i0 + 2];
+      const n1x = ay * bz - az * by, n1y = az * bx - ax * bz, n1z = ax * by - ay * bx;
+      const cx = p[i3] - p[i0], cy = p[i3 + 1] - p[i0 + 1], cz = p[i3 + 2] - p[i0 + 2];
+      const n2x = by * cz - bz * cy, n2y = bz * cx - bx * cz, n2z = bx * cy - by * cx;
+      const nx = n1x + n2x, ny = n1y + n2y, nz = n1z + n2z;
+      normals[i0] += nx; normals[i0 + 1] += ny; normals[i0 + 2] += nz;
+      normals[i1] += nx; normals[i1 + 1] += ny; normals[i1 + 2] += nz;
+      normals[i2] += nx; normals[i2 + 1] += ny; normals[i2 + 2] += nz;
+      normals[i3] += nx; normals[i3 + 1] += ny; normals[i3 + 2] += nz;
+      vol6 += p[i0] * n1x + p[i0 + 1] * n1y + p[i0 + 2] * n1z;
+      vol6 += p[i0] * n2x + p[i0 + 1] * n2y + p[i0 + 2] * n2z;
+    }
+    for (let v = 0; v < V; v++) {
+      const o = v * 3;
+      const l = Math.hypot(normals[o], normals[o + 1], normals[o + 2]) || 1.0;
+      normals[o] /= l; normals[o + 1] /= l; normals[o + 2] /= l;
+    }
+    return { normals, volumeM3: vol6 / 6.0 };
+  }
+
+  function computeMinEdgeLengths(mesh, topo) {
+    const minLen = new Float32Array(topo.V);
+    minLen.fill(1.0);
+    const p = mesh.pos, edges = topo.uniqueEdges;
+    for (let e = 0; e < edges.length; e += 2) {
+      const a = edges[e], b = edges[e + 1];
+      const d = Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+      if (d < minLen[a]) minLen[a] = d;
+      if (d < minLen[b]) minLen[b] = d;
+    }
+    return minLen;
+  }
+
+  function mirrorSym(mesh, V) {
+    const p = mesh.pos;
+    for (let v = 0; v < V; v++) {
+      if (mesh.side[v] > 0) {
+        const lv = mesh.symPair[v];
+        if (lv !== v) {
+          p[lv * 3] = -p[v * 3];
+          p[lv * 3 + 1] = p[v * 3 + 1];
+          p[lv * 3 + 2] = p[v * 3 + 2];
+        }
+      }
+    }
+  }
+
+  function shrinkwrapFit(mesh, topo, passes, baseLim) {
+    const V = topo.V, p = mesh.pos;
+    const tmp = new Float32Array(p.length);
+    const outP = new Float64Array(3);
+    const g = new Float64Array(3);
+    const refN = [0, 0, 0];
+
+    for (let pass = 0; pass < passes; pass++) {
+      const normals = computeNormalsAndVolume(mesh).normals;
+      const minEdge = computeMinEdgeLengths(mesh, topo);
+      for (let v = 0; v < V; v++) {
+        if (mesh.side[v] < 0 || mesh.region[v] === 'mouthbag') continue;
+        const i3 = v * 3;
+        const stepLim = Math.min(baseLim, Math.max(0.0009, minEdge[v] * 0.42));
+        refN[0] = normals[i3]; refN[1] = normals[i3 + 1]; refN[2] = normals[i3 + 2];
+        HeadSDF.projectPoint([p[i3], p[i3 + 1], p[i3 + 2]], outP, mesh.region[v], 8, stepLim, refN);
+        p[i3] = (mesh.side[v] === 0) ? 0.0 : Math.max(0.0004, outP[0]);
+        p[i3 + 1] = outP[1];
+        p[i3 + 2] = outP[2];
+      }
+      mirrorSym(mesh, V);
+
+      if (pass < passes - 1) {
+        tmp.set(p);
+        const relaxScale = pass < 3 ? 0.9 : 0.45;
+        for (let v = 0; v < V; v++) {
+          if (mesh.side[v] < 0 || mesh.region[v] === 'mouthbag') continue;
+          const nb = topo.adj[v];
+          if (!nb.length) continue;
+          let ax = 0, ay = 0, az = 0;
+          for (let k = 0; k < nb.length; k++) {
+            const ni = nb[k] * 3;
+            ax += tmp[ni]; ay += tmp[ni + 1]; az += tmp[ni + 2];
+          }
+          const inv = 1.0 / nb.length, i3 = v * 3;
+          let dx = ax * inv - tmp[i3], dy = ay * inv - tmp[i3 + 1], dz = az * inv - tmp[i3 + 2];
+          HeadSDF.calcGradient(tmp[i3], tmp[i3 + 1], tmp[i3 + 2], g, mesh.region[v]);
+          const dn = dx * g[0] + dy * g[1] + dz * g[2];
+          dx -= g[0] * dn; dy -= g[1] * dn; dz -= g[2] * dn;
+          const w = mesh.pinW[v] * relaxScale;
+          p[i3] = (mesh.side[v] === 0) ? 0.0 : tmp[i3] + dx * w;
+          p[i3 + 1] = tmp[i3 + 1] + dy * w;
+          p[i3 + 2] = tmp[i3 + 2] + dz * w;
+        }
+        mirrorSym(mesh, V);
+      }
+    }
+
+    let maxSymErr = 0.0, sumErr = 0.0, cnt = 0;
+    for (let v = 0; v < V; v++) {
+      const sv = mesh.symPair[v];
+      const e = Math.hypot(p[v * 3] + p[sv * 3], p[v * 3 + 1] - p[sv * 3 + 1], p[v * 3 + 2] - p[sv * 3 + 2]);
+      if (e > maxSymErr) maxSymErr = e;
+      if (mesh.side[v] >= 0 && mesh.region[v] !== 'mouthbag') {
+        sumErr += Math.abs(HeadSDF.evalRegion(mesh.region[v], p[v * 3], p[v * 3 + 1], p[v * 3 + 2]));
+        cnt++;
+      }
+    }
+    return { maxSymErrMm: maxSymErr * 1000.0, meanResidualMm: (sumErr / Math.max(cnt, 1)) * 1000.0 };
+  }
+
+  function subdivideCatmullClark(srcMesh, srcTopo) {
+    const V = srcTopo.V, F = srcTopo.F, p = srcMesh.pos, srcQ = srcMesh.quads;
+    const facePos = new Float32Array(F * 3);
+    const faceReg = new Array(F), faceSide = new Array(F), facePin = new Array(F);
+    const faceKeyMap = new Map();
+    const vFaces = Array.from({ length: V }, () => []);
+
+    for (let f = 0; f < F; f++) {
+      const q = srcQ[f], o = f * 3;
+      facePos[o]     = 0.25 * (p[q[0] * 3] + p[q[1] * 3] + p[q[2] * 3] + p[q[3] * 3]);
+      facePos[o + 1] = 0.25 * (p[q[0] * 3 + 1] + p[q[1] * 3 + 1] + p[q[2] * 3 + 1] + p[q[3] * 3 + 1]);
+      facePos[o + 2] = 0.25 * (p[q[0] * 3 + 2] + p[q[1] * 3 + 2] + p[q[2] * 3 + 2] + p[q[3] * 3 + 2]);
+      faceReg[f] = pickRegion(pickRegion(srcMesh.region[q[0]], srcMesh.region[q[1]]), pickRegion(srcMesh.region[q[2]], srcMesh.region[q[3]]));
+      const sSum = srcMesh.side[q[0]] + srcMesh.side[q[1]] + srcMesh.side[q[2]] + srcMesh.side[q[3]];
+      faceSide[f] = sSum > 0 ? 1 : (sSum < 0 ? -1 : 0);
+      facePin[f] = 0.25 * (srcMesh.pinW[q[0]] + srcMesh.pinW[q[1]] + srcMesh.pinW[q[2]] + srcMesh.pinW[q[3]]) * 0.65;
+      faceKeyMap.set([q[0], q[1], q[2], q[3]].sort((x, y) => x - y).join(','), V + f);
+      for (let k = 0; k < 4; k++) vFaces[q[k]].push(f);
+    }
+
+    const edgeMap = new Map(), edgeList = [];
+    for (let f = 0; f < F; f++) {
+      const q = srcQ[f];
+      for (let k = 0; k < 4; k++) {
+        const a = q[k], b = q[(k + 1) & 3], key = edgeKey(a, b);
+        let rec = edgeMap.get(key);
+        if (!rec) {
+          rec = { a: a < b ? a : b, b: a < b ? b : a, faces: [f], idx: V + F + edgeList.length };
+          edgeMap.set(key, rec); edgeList.push(rec);
+        } else rec.faces.push(f);
+      }
+    }
+
+    const E = edgeList.length, totalV = V + F + E;
+    const newPos = new Float32Array(totalV * 3);
+    const region = new Array(totalV), side = new Array(totalV), symPair = new Array(totalV), pinW = new Array(totalV);
+
+    for (let v = 0; v < V; v++) {
+      region[v] = srcMesh.region[v]; side[v] = srcMesh.side[v];
+      symPair[v] = srcMesh.symPair[v]; pinW[v] = srcMesh.pinW[v] * 0.68;
+    }
+    for (let f = 0; f < F; f++) {
+      const fv = V + f;
+      newPos[fv * 3] = facePos[f * 3]; newPos[fv * 3 + 1] = facePos[f * 3 + 1]; newPos[fv * 3 + 2] = facePos[f * 3 + 2];
+      region[fv] = faceReg[f]; side[fv] = faceSide[f]; pinW[fv] = facePin[f];
+    }
+
+    const vESum = new Float32Array(V * 3), vECnt = new Int32Array(V);
+    for (let e = 0; e < E; e++) {
+      const rec = edgeList[e], a = rec.a, b = rec.b, ev = rec.idx;
+      const mx = 0.5 * (p[a * 3] + p[b * 3]), my = 0.5 * (p[a * 3 + 1] + p[b * 3 + 1]), mz = 0.5 * (p[a * 3 + 2] + p[b * 3 + 2]);
+      vESum[a * 3] += mx; vESum[a * 3 + 1] += my; vESum[a * 3 + 2] += mz; vECnt[a]++;
+      vESum[b * 3] += mx; vESum[b * 3 + 1] += my; vESum[b * 3 + 2] += mz; vECnt[b]++;
+      if (rec.faces.length === 2) {
+        const f0 = rec.faces[0] * 3, f1 = rec.faces[1] * 3;
+        newPos[ev * 3]     = 0.25 * (p[a * 3] + p[b * 3] + facePos[f0] + facePos[f1]);
+        newPos[ev * 3 + 1] = 0.25 * (p[a * 3 + 1] + p[b * 3 + 1] + facePos[f0 + 1] + facePos[f1 + 1]);
+        newPos[ev * 3 + 2] = 0.25 * (p[a * 3 + 2] + p[b * 3 + 2] + facePos[f0 + 2] + facePos[f1 + 2]);
+      } else {
+        newPos[ev * 3] = mx; newPos[ev * 3 + 1] = my; newPos[ev * 3 + 2] = mz;
+      }
+      region[ev] = pickRegion(srcMesh.region[a], srcMesh.region[b]);
+      const sSum = srcMesh.side[a] + srcMesh.side[b];
+      side[ev] = sSum > 0 ? 1 : (sSum < 0 ? -1 : 0);
+      pinW[ev] = 0.5 * (srcMesh.pinW[a] + srcMesh.pinW[b]) * 0.65;
+    }
+
+    for (let f = 0; f < F; f++) {
+      const q = srcQ[f];
+      const mKey = [srcMesh.symPair[q[0]], srcMesh.symPair[q[1]], srcMesh.symPair[q[2]], srcMesh.symPair[q[3]]].sort((x, y) => x - y).join(',');
+      symPair[V + f] = faceKeyMap.has(mKey) ? faceKeyMap.get(mKey) : (V + f);
+    }
+    for (let e = 0; e < E; e++) {
+      const rec = edgeList[e];
+      const mRec = edgeMap.get(edgeKey(srcMesh.symPair[rec.a], srcMesh.symPair[rec.b]));
+      symPair[rec.idx] = mRec ? mRec.idx : rec.idx;
+    }
+
+    for (let v = 0; v < V; v++) {
+      const fl = vFaces[v], n = fl.length, o = v * 3;
+      if (n >= 3 && n === vECnt[v]) {
+        let qx = 0, qy = 0, qz = 0;
+        for (let k = 0; k < n; k++) { const fo = fl[k] * 3; qx += facePos[fo]; qy += facePos[fo + 1]; qz += facePos[fo + 2]; }
+        const inv = 1.0 / n;
+        newPos[o]     = (qx * inv + 2.0 * vESum[o] * inv + (n - 3.0) * p[o]) * inv;
+        newPos[o + 1] = (qy * inv + 2.0 * vESum[o + 1] * inv + (n - 3.0) * p[o + 1]) * inv;
+        newPos[o + 2] = (qz * inv + 2.0 * vESum[o + 2] * inv + (n - 3.0) * p[o + 2]) * inv;
+      } else {
+        newPos[o] = p[o]; newPos[o + 1] = p[o + 1]; newPos[o + 2] = p[o + 2];
+      }
+    }
+
+    const newQuads = new Array(F * 4);
+    for (let f = 0; f < F; f++) {
+      const q = srcQ[f], fv = V + f;
+      const e0 = edgeMap.get(edgeKey(q[0], q[1])).idx;
+      const e1 = edgeMap.get(edgeKey(q[1], q[2])).idx;
+      const e2 = edgeMap.get(edgeKey(q[2], q[3])).idx;
+      const e3 = edgeMap.get(edgeKey(q[3], q[0])).idx;
+      const o = f * 4;
+      newQuads[o]     = [q[0], e0, fv, e3];
+      newQuads[o + 1] = [e0, q[1], e1, fv];
+      newQuads[o + 2] = [fv, e1, q[2], e2];
+      newQuads[o + 3] = [e3, fv, e2, q[3]];
+    }
+
+    const subMesh = { pos: newPos, region, side, symPair, pinW, quads: newQuads };
+    mirrorSym(subMesh, totalV);
+    return subMesh;
+  }
+
+  // GPU Cage & Solid Mesh Shaders (exact camera parity with head raymarcher)
+  const cageVS = `#version 300 es
+  in vec3 a_pos;
+  in vec3 a_col;
+  in vec3 a_nrm;
+  uniform vec2 u_res;
+  uniform vec2 u_rot;
+  uniform float u_zoom;
+  uniform float u_panY;
+  uniform int u_ortho;
+  uniform float u_depthPull;
+  uniform float u_pointSize;
+  out vec3 v_col;
+  out vec3 v_nrm;
+  out vec3 v_viewDir;
+  void main() {
+    float cy = cos(u_rot.x), sy = sin(u_rot.x);
+    float cp = cos(u_rot.y), sp = sin(u_rot.y);
+    vec3 target = vec3(0.0, 1.648 + u_panY, 0.015);
+    vec3 camDir = vec3(sy * cp, sp, cy * cp);
+    vec3 fwd = -camDir;
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rel = a_pos - target;
+    float xc = dot(rel, right), yc = dot(rel, up), zc = dot(rel, fwd);
+    float aspect = u_res.x / max(u_res.y, 1.0);
+    float nearP = 0.02, farP = 12.0;
+    if (u_ortho == 1) {
+      float os = u_zoom * 0.62;
+      float dz = max(2.5 + zc - u_depthPull, nearP);
+      float ndcZ = 2.0 * (dz - nearP) / (farP - nearP) - 1.0;
+      gl_Position = vec4(xc / (0.5 * aspect * os), yc / (0.5 * os), ndcZ, 1.0);
+      v_viewDir = camDir;
+    } else {
+      float dist = max(u_zoom + zc, nearP);
+      float dz = max(dist - u_depthPull, nearP);
+      float ndcZ = ((farP + nearP) / (farP - nearP) * dz - (2.0 * farP * nearP) / (farP - nearP)) / dz;
+      gl_Position = vec4(xc / (0.30 * aspect), yc / 0.30, ndcZ * dist, dist);
+      v_viewDir = normalize((target + camDir * u_zoom) - a_pos);
+    }
+    gl_PointSize = u_pointSize;
+    v_col = a_col;
+    v_nrm = a_nrm;
+  }`;
+
+  const cageFS = `#version 300 es
+  precision mediump float;
+  in vec3 v_col;
+  in vec3 v_nrm;
+  in vec3 v_viewDir;
+  uniform float u_alpha;
+  uniform int u_isPoint;
+  uniform int u_solidShade;
+  out vec4 fragColor;
+  void main() {
+    if (u_solidShade == 1) {
+      vec3 n = normalize(v_nrm);
+      vec3 v = normalize(v_viewDir);
+      vec3 keyL  = normalize(vec3(0.36, 0.76, 0.72));
+      vec3 fillL = normalize(vec3(-0.75, 0.16, 0.52));
+      vec3 rimL  = normalize(vec3(0.0, 0.35, -0.94));
+      float dKey = max(dot(n, keyL), 0.0);
+      float dFill = max(dot(n, fillL), 0.0);
+      float hemi = 0.5 + 0.5 * n.y;
+      vec3 hKey = normalize(keyL + v);
+      float spec = pow(max(dot(n, hKey), 0.0), 36.0) * 0.32;
+      float fres = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0) * 0.20;
+      float rim = pow(max(dot(n, rimL), 0.0), 2.5) * 0.18;
+      vec3 base = vec3(0.68, 0.54, 0.46);
+      vec3 col = base * (0.20 + 0.08 * hemi + 0.68 * dKey + 0.24 * dFill) + vec3(0.96, 0.96, 1.0) * (spec + fres + rim);
+      fragColor = vec4(pow(max(col, vec3(1e-5)), vec3(0.4545)), 1.0);
+    } else if (u_isPoint == 1) {
+      float r = length(gl_PointCoord - vec2(0.5));
+      if (r > 0.5) discard;
+      fragColor = vec4(v_col, u_alpha * (1.0 - smoothstep(0.30, 0.50, r)));
+    } else {
+      fragColor = vec4(v_col, u_alpha);
+    }
+  }`;
+
+  function ensureCageGL() {
+    if (cageGL) return true;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, cageVS));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, cageFS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error('Cage shader link error:\n' + gl.getProgramInfoLog(prog));
+    }
+    cageGL = {
+      prog,
+      locPos: gl.getAttribLocation(prog, 'a_pos'),
+      locCol: gl.getAttribLocation(prog, 'a_col'),
+      locNrm: gl.getAttribLocation(prog, 'a_nrm'),
+      uRes: gl.getUniformLocation(prog, 'u_res'),
+      uRot: gl.getUniformLocation(prog, 'u_rot'),
+      uZoom: gl.getUniformLocation(prog, 'u_zoom'),
+      uPanY: gl.getUniformLocation(prog, 'u_panY'),
+      uOrtho: gl.getUniformLocation(prog, 'u_ortho'),
+      uPull: gl.getUniformLocation(prog, 'u_depthPull'),
+      uPtSz: gl.getUniformLocation(prog, 'u_pointSize'),
+      uAlpha: gl.getUniformLocation(prog, 'u_alpha'),
+      uIsPt: gl.getUniformLocation(prog, 'u_isPoint'),
+      uSolid: gl.getUniformLocation(prog, 'u_solidShade'),
+      triVAO: gl.createVertexArray(),
+      lineVAO: gl.createVertexArray(),
+      poleVAO: gl.createVertexArray(),
+      triPosVBO: gl.createBuffer(),
+      triNrmVBO: gl.createBuffer(),
+      triEBO: gl.createBuffer(),
+      linePosVBO: gl.createBuffer(),
+      lineColVBO: gl.createBuffer(),
+      polePosVBO: gl.createBuffer(),
+      poleColVBO: gl.createBuffer(),
+      boneLineVAO: gl.createVertexArray(),
+      boneLinePosVBO: gl.createBuffer(),
+      boneLineColVBO: gl.createBuffer(),
+      bonePtVAO: gl.createVertexArray(),
+      bonePtPosVBO: gl.createBuffer(),
+      bonePtColVBO: gl.createBuffer(),
+      triCount: 0, lineVertCount: 0, poleVertCount: 0
+    };
+    return true;
+  }
+
+  function upload(state, tag) {
+    ensureCageGL();
+    const { mesh, topo, geom } = state;
+    const p = mesh.pos;
+
+    const triIdx = new Uint16Array(topo.F * 6);
+    for (let f = 0; f < topo.F; f++) {
+      const q = mesh.quads[f], o = f * 6;
+      triIdx[o] = q[0]; triIdx[o + 1] = q[1]; triIdx[o + 2] = q[2];
+      triIdx[o + 3] = q[0]; triIdx[o + 4] = q[2]; triIdx[o + 5] = q[3];
+    }
+    gl.bindVertexArray(cageGL.triVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.triPosVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, p, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locPos);
+    gl.vertexAttribPointer(cageGL.locPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.triNrmVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, geom.normals, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locNrm);
+    gl.vertexAttribPointer(cageGL.locNrm, 3, gl.FLOAT, false, 0, 0);
+    if (cageGL.locCol >= 0) gl.disableVertexAttribArray(cageGL.locCol);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cageGL.triEBO);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triIdx, gl.STATIC_DRAW);
+    cageGL.triCount = triIdx.length;
+
+    const E = topo.uniqueEdges.length / 2;
+    const linePos = new Float32Array(E * 6);
+    const lineCol = new Float32Array(E * 6);
+    for (let e = 0; e < E; e++) {
+      const a = topo.uniqueEdges[e * 2], b = topo.uniqueEdges[e * 2 + 1], o = e * 6;
+      linePos[o] = p[a * 3]; linePos[o + 1] = p[a * 3 + 1]; linePos[o + 2] = p[a * 3 + 2];
+      linePos[o + 3] = p[b * 3]; linePos[o + 4] = p[b * 3 + 1]; linePos[o + 5] = p[b * 3 + 2];
+      const isMid = (mesh.side[a] === 0 && mesh.side[b] === 0);
+      const isEye = (mesh.region[a] === 'eye' || mesh.region[b] === 'eye');
+      const isBag = (mesh.region[a] === 'mouthbag' || mesh.region[b] === 'mouthbag');
+      const col = isBag ? [1.0, 0.42, 0.56] : (isMid ? [0.25, 0.85, 1.0] : (isEye ? [0.55, 0.90, 1.0] : [1.0, 0.82, 0.54]));
+      lineCol[o] = col[0]; lineCol[o + 1] = col[1]; lineCol[o + 2] = col[2];
+      lineCol[o + 3] = col[0]; lineCol[o + 4] = col[1]; lineCol[o + 5] = col[2];
+    }
+    gl.bindVertexArray(cageGL.lineVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.linePosVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, linePos, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locPos);
+    gl.vertexAttribPointer(cageGL.locPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.lineColVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, lineCol, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locCol);
+    gl.vertexAttribPointer(cageGL.locCol, 3, gl.FLOAT, false, 0, 0);
+    if (cageGL.locNrm >= 0) gl.disableVertexAttribArray(cageGL.locNrm);
+    cageGL.lineVertCount = E * 2;
+    lastPoseSig = '';
+
+    const pPos = [], pCol = [];
+    for (let v = 0; v < topo.V; v++) {
+      const val = topo.valence[v];
+      if (val === 3 || val === 5) {
+        pPos.push(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]);
+        if (val === 5) pCol.push(1.0, 0.84, 0.16);
+        else pCol.push(1.0, 0.28, 0.78);
+      }
+    }
+    gl.bindVertexArray(cageGL.poleVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.polePosVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pPos), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locPos);
+    gl.vertexAttribPointer(cageGL.locPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.poleColVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pCol), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locCol);
+    gl.vertexAttribPointer(cageGL.locCol, 3, gl.FLOAT, false, 0, 0);
+    if (cageGL.locNrm >= 0) gl.disableVertexAttribArray(cageGL.locNrm);
+    cageGL.poleVertCount = pPos.length / 3;
+
+    gl.bindVertexArray(mainVAO);
+    uploadedTag = tag;
+  }
+
+  function updateAuditUI() {
+    const setTxt = (id, val, ok) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = val;
+      if (ok !== undefined) el.classList.toggle('status-ok', ok);
+    };
+    if (s1State) {
+      const t = s1State.topo;
+      const ok = t.openEdges === 0 && t.nonManifoldEdges === 0 && t.flippedEdges === 0 && t.euler === 2 && s1State.geom.volumeM3 > 0;
+      setTxt('aud-s1-vef', t.V + ' / ' + t.E + ' / ' + t.F, ok);
+      setTxt('aud-s1-euler', String(t.euler) + (t.euler === 2 ? ' (Closed)' : ' (Err)'), t.euler === 2);
+      setTxt('aud-s1-health', t.openEdges + ' / ' + t.nonManifoldEdges + ' / ' + t.flippedEdges, ok);
+      setTxt('aud-s1-sym', s1State.fit.maxSymErrMm.toFixed(4) + ' mm • ' + s1State.ms.toFixed(0) + ' ms', s1State.fit.maxSymErrMm < 0.001);
+    }
+    if (s2State) {
+      const t = s2State.topo;
+      const ok = t.openEdges === 0 && t.nonManifoldEdges === 0 && t.flippedEdges === 0 && t.euler === 2 && s2State.geom.volumeM3 > 0;
+      setTxt('aud-s2-vef', t.V + ' / ' + t.E + ' / ' + t.F, ok);
+      setTxt('aud-s2-health', t.euler + ' / ' + t.openEdges + ' / ' + t.nonManifoldEdges + ' / ' + t.flippedEdges, ok);
+      setTxt('aud-s2-vol', (s2State.geom.volumeM3 * 1000).toFixed(2) + ' L • ' + s2State.fit.meanResidualMm.toFixed(2) + ' mm', s2State.geom.volumeM3 > 0);
+      setTxt('aud-s2-sym', s2State.fit.maxSymErrMm.toFixed(4) + ' mm • ' + s2State.ms.toFixed(0) + ' ms', s2State.fit.maxSymErrMm < 0.001);
+    }
+  }
+
+  function ensureStage1(doUpload = false) {
+    if (!s1State) {
+      const t0 = performance.now();
+      const mesh = buildStage1Seed();
+      const topo = analyzeTopology(mesh);
+      const fit = shrinkwrapFit(mesh, topo, 6, 0.0055);
+      computeBoneWeightsForMesh(mesh);
+      const geom = computeNormalsAndVolume(mesh);
+      s1State = { mesh, topo, fit, geom, ms: performance.now() - t0 };
+      updateAuditUI();
+    }
+    if (doUpload && uploadedTag !== 's1') upload(s1State, 's1');
+    return s1State;
+  }
+
+  function ensureStage2(doUpload = false) {
+    if (!s2State) {
+      const t0 = performance.now();
+      const s1 = ensureStage1(false);
+      // Subdivide in exact rest pose before applying live 2-bone deformation
+      if (s1.mesh.restPos) s1.mesh.pos.set(s1.mesh.restPos);
+      const mesh = subdivideCatmullClark(s1.mesh, s1.topo);
+      const topo = analyzeTopology(mesh);
+      const fit = shrinkwrapFit(mesh, topo, 3, 0.0038);
+      computeBoneWeightsForMesh(mesh);
+      const geom = computeNormalsAndVolume(mesh);
+      s2State = { mesh, topo, fit, geom, ms: performance.now() - t0 };
+      updateAuditUI();
+    }
+    if (doUpload && uploadedTag !== 's2') upload(s2State, 's2');
+    return s2State;
+  }
+
+  // Live-deform the active 3D cage mesh vertices so Cage & Lit Mesh talk in real time!
+  function syncActivePose(pose) {
+    const sig = pose.jawOpen.toFixed(4) + ',' + pose.jawSide.toFixed(4) + ',' + pose.upperLift.toFixed(4) + ',' + pose.lipRound.toFixed(4);
+    if (sig === lastPoseSig) return;
+    lastPoseSig = sig;
+    const isS2 = (cageMode === 3 || cageMode === 4);
+    const st = isS2 ? s2State : s1State;
+    if (!st || !cageGL) return;
+    applyTwoBonePoseToMesh(st.mesh, pose);
+    st.geom = computeNormalsAndVolume(st.mesh);
+    const p = st.mesh.pos;
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.triPosVBO);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.triNrmVBO);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.geom.normals);
+
+    const edges = st.topo.uniqueEdges, E = edges.length / 2;
+    const lp = new Float32Array(E * 6);
+    for (let e = 0; e < E; e++) {
+      const a = edges[e * 2], b = edges[e * 2 + 1], o = e * 6;
+      lp[o] = p[a * 3]; lp[o + 1] = p[a * 3 + 1]; lp[o + 2] = p[a * 3 + 2];
+      lp[o + 3] = p[b * 3]; lp[o + 4] = p[b * 3 + 1]; lp[o + 5] = p[b * 3 + 2];
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.linePosVBO);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, lp);
+  }
+
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function exportOBJ(stage = 's2') {
+    const state = stage === 's1' ? ensureStage1(false) : ensureStage2(false);
+    applyTwoBonePoseToMesh(state.mesh, mouthPose);
+    const geom = computeNormalsAndVolume(state.mesh);
+    const { mesh, topo } = state;
+    const p = mesh.pos, n = geom.normals;
+    const lines = [
+      '# C2 Head v32 (Step 2) — Watertight Pure-Quad Head + Inner Mouth Bag (Posed)',
+      '# Bone 1 LowerJaw: open=' + mouthPose.jawOpen.toFixed(3) + ' side=' + mouthPose.jawSide.toFixed(3) +
+        '  Bone 2 UpperLip: lift=' + mouthPose.upperLift.toFixed(3) + ' round=' + mouthPose.lipRound.toFixed(3),
+      '# Vertices: ' + topo.V + '  Edges: ' + topo.E + '  Quads: ' + topo.F + '  Euler: ' + topo.euler,
+      'o C2Head_MouthBag_' + stage.toUpperCase()
+    ];
+    for (let v = 0; v < topo.V; v++) {
+      const o = v * 3;
+      lines.push('v ' + p[o].toFixed(6) + ' ' + p[o + 1].toFixed(6) + ' ' + p[o + 2].toFixed(6));
+    }
+    for (let v = 0; v < topo.V; v++) {
+      const o = v * 3;
+      lines.push('vn ' + n[o].toFixed(5) + ' ' + n[o + 1].toFixed(5) + ' ' + n[o + 2].toFixed(5));
+    }
+    for (let f = 0; f < topo.F; f++) {
+      const q = mesh.quads[f];
+      const a = q[0] + 1, b = q[1] + 1, c = q[2] + 1, d = q[3] + 1;
+      lines.push('f ' + a + '//' + a + ' ' + b + '//' + b + ' ' + c + '//' + c + ' ' + d + '//' + d);
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    const name = 'c2_head_v32_2bone_' + stage + '_' + topo.F + 'q.obj';
+    triggerDownload(blob, name);
+    return { name, F: topo.F, bytes: blob.size };
+  }
+
+  // Export binary glTF 2.0 .GLB with REAL 2-Bone Skeleton Skin (Head_Root + Bone_UpperLip + Bone_LowerJaw!)
+  function exportGLB(stage = 's2') {
+    const state = stage === 's1' ? ensureStage1(false) : ensureStage2(false);
+    const { mesh, topo } = state;
+    if (!mesh.restPos) computeBoneWeightsForMesh(mesh);
+    // Export in clean bind pose with live bone rotations applied to the glTF bone nodes!
+    mesh.pos.set(mesh.restPos);
+    const geom = computeNormalsAndVolume(mesh);
+    const p = mesh.restPos, normals = geom.normals;
+    const V = topo.V, F = topo.F;
+
+    const posMin = [Infinity, Infinity, Infinity], posMax = [-Infinity, -Infinity, -Infinity];
+    for (let v = 0; v < V; v++) {
+      const o = v * 3;
+      for (let k = 0; k < 3; k++) {
+        if (p[o + k] < posMin[k]) posMin[k] = p[o + k];
+        if (p[o + k] > posMax[k]) posMax[k] = p[o + k];
+      }
+    }
+
+    const jointsData = new Uint8Array(V * 4);
+    const weightsData = new Float32Array(V * 4);
+    for (let v = 0; v < V; v++) {
+      const wj = mesh.wJaw[v], wu = mesh.wUpper[v];
+      const wr = Math.max(0.0, 1.0 - wj - wu);
+      const sum = wr + wu + wj || 1.0;
+      const o4 = v * 4;
+      jointsData[o4] = 0; jointsData[o4 + 1] = 1; jointsData[o4 + 2] = 2; jointsData[o4 + 3] = 0;
+      weightsData[o4] = wr / sum; weightsData[o4 + 1] = wu / sum; weightsData[o4 + 2] = wj / sum; weightsData[o4 + 3] = 0.0;
+    }
+
+    const upperWorld = [HEAD_ORIGIN[0] + UPPER_PIVOT_L[0], HEAD_ORIGIN[1] + UPPER_PIVOT_L[1], HEAD_ORIGIN[2] + UPPER_PIVOT_L[2]];
+    const jawWorld   = [HEAD_ORIGIN[0] + JAW_PIVOT_L[0],   HEAD_ORIGIN[1] + JAW_PIVOT_L[1],   HEAD_ORIGIN[2] + JAW_PIVOT_L[2]];
+    // 3 column-major 4x4 inverse bind matrices: [Head_Root, Bone_UpperLip, Bone_LowerJaw]
+    const ibmData = new Float32Array([
+      1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1,
+      1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  -upperWorld[0], -upperWorld[1], -upperWorld[2], 1,
+      1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  -jawWorld[0],   -jawWorld[1],   -jawWorld[2],   1
+    ]);
+
+    const idxCount = F * 6;
+    const indices = new Uint16Array(idxCount);
+    for (let f = 0; f < F; f++) {
+      const q = mesh.quads[f], o = f * 6;
+      indices[o] = q[0]; indices[o + 1] = q[1]; indices[o + 2] = q[2];
+      indices[o + 3] = q[0]; indices[o + 4] = q[2]; indices[o + 5] = q[3];
+    }
+
+    const offPos = 0;
+    const offNrm = p.byteLength;
+    const offJnt = offNrm + normals.byteLength;
+    const offWgt = offJnt + jointsData.byteLength;
+    const offIbm = offWgt + weightsData.byteLength;
+    const offIdx = offIbm + ibmData.byteLength;
+    const idxPad = (4 - (indices.byteLength % 4)) % 4;
+    const binTotal = offIdx + indices.byteLength + idxPad;
+
+    // Live quaternion rotations for the 2 exported mouth bones
+    const halfU = -0.5 * mouthPose.upperLift * UPPER_MAX_RAD;
+    const qUpper = [Math.sin(halfU), 0.0, 0.0, Math.cos(halfU)];
+    const halfJX = 0.5 * mouthPose.jawOpen * JAW_MAX_RAD;
+    const halfJY = 0.5 * mouthPose.jawSide * JAW_YAW_RAD;
+    const cx = Math.cos(halfJX), sx = Math.sin(halfJX), cy = Math.cos(halfJY), sy = Math.sin(halfJY);
+    const qJaw = [sx * cy, cx * sy, -sx * sy, cx * cy];
+
+    const gltf = {
+      asset: { version: '2.0', generator: 'C2 Head v32 (Step 2: 2-Bone Talking Rig)' },
+      scene: 0,
+      scenes: [{ nodes: [0, 1] }],
+      nodes: [
+        { name: 'C2Head_' + stage.toUpperCase(), mesh: 0, skin: 0 },
+        { name: 'Head_Root', children: [2, 3] },
+        { name: 'Bone_UpperLip', translation: upperWorld, rotation: qUpper },
+        { name: 'Bone_LowerJaw', translation: jawWorld, rotation: qJaw }
+      ],
+      skins: [{
+        name: 'Mouth_2Bone_Rig',
+        inverseBindMatrices: 4,
+        skeleton: 1,
+        joints: [1, 2, 3]
+      }],
+      materials: [{ name: 'HeadSkin_Mat', pbrMetallicRoughness: { baseColorFactor: [0.76, 0.58, 0.48, 1.0], metallicFactor: 0.05, roughnessFactor: 0.48 } }],
+      meshes: [{
+        name: 'C2Head_' + stage.toUpperCase(),
+        primitives: [{
+          attributes: { POSITION: 0, NORMAL: 1, JOINTS_0: 2, WEIGHTS_0: 3 },
+          indices: 5,
+          material: 0,
+          mode: 4
+        }]
+      }],
+      buffers: [{ byteLength: binTotal }],
+      bufferViews: [
+        { buffer: 0, byteOffset: offPos, byteLength: p.byteLength,           target: 34962 },
+        { buffer: 0, byteOffset: offNrm, byteLength: normals.byteLength,     target: 34962 },
+        { buffer: 0, byteOffset: offJnt, byteLength: jointsData.byteLength,  target: 34962 },
+        { buffer: 0, byteOffset: offWgt, byteLength: weightsData.byteLength, target: 34962 },
+        { buffer: 0, byteOffset: offIbm, byteLength: ibmData.byteLength },
+        { buffer: 0, byteOffset: offIdx, byteLength: indices.byteLength,     target: 34963 }
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: V, type: 'VEC3', min: posMin, max: posMax },
+        { bufferView: 1, componentType: 5126, count: V, type: 'VEC3' },
+        { bufferView: 2, componentType: 5121, count: V, type: 'VEC4' },
+        { bufferView: 3, componentType: 5126, count: V, type: 'VEC4' },
+        { bufferView: 4, componentType: 5126, count: 3, type: 'MAT4' },
+        { bufferView: 5, componentType: 5123, count: idxCount, type: 'SCALAR' }
+      ]
+    };
+
+    const jsonRaw = new TextEncoder().encode(JSON.stringify(gltf));
+    const jsonPad = (4 - (jsonRaw.length % 4)) % 4;
+    const jsonLen = jsonRaw.length + jsonPad;
+    const totalLen = 12 + 8 + jsonLen + 8 + binTotal;
+
+    const ab = new ArrayBuffer(totalLen);
+    const dv = new DataView(ab);
+    dv.setUint32(0, 0x46546C67, true);
+    dv.setUint32(4, 2, true);
+    dv.setUint32(8, totalLen, true);
+    dv.setUint32(12, jsonLen, true);
+    dv.setUint32(16, 0x4E4F534A, true);
+
+    const u8 = new Uint8Array(ab);
+    u8.set(jsonRaw, 20);
+    for (let i = 0; i < jsonPad; i++) u8[20 + jsonRaw.length + i] = 0x20;
+    const binHdr = 20 + jsonLen;
+    dv.setUint32(binHdr, binTotal, true);
+    dv.setUint32(binHdr + 4, 0x004E4942, true);
+    const binStart = binHdr + 8;
+    u8.set(new Uint8Array(p.buffer, p.byteOffset, p.byteLength), binStart + offPos);
+    u8.set(new Uint8Array(normals.buffer, normals.byteOffset, normals.byteLength), binStart + offNrm);
+    u8.set(new Uint8Array(jointsData.buffer, jointsData.byteOffset, jointsData.byteLength), binStart + offJnt);
+    u8.set(new Uint8Array(weightsData.buffer, weightsData.byteOffset, weightsData.byteLength), binStart + offWgt);
+    u8.set(new Uint8Array(ibmData.buffer, ibmData.byteOffset, ibmData.byteLength), binStart + offIbm);
+    u8.set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength), binStart + offIdx);
+
+    lastPoseSig = ''; // Re-sync live viewport pose next frame
+    const blob = new Blob([ab], { type: 'model/gltf-binary' });
+    const name = 'c2_head_v32_2bone_rig_' + stage + '_' + F + 'q.glb';
+    triggerDownload(blob, name);
+    return { name, V, F, bytes: blob.size };
+  }
+
+  // Build octahedron bone prism wireframe for a single bone (head -> tail)
+  function pushBoneOctahedron(arrPos, arrCol, p0, p1, col, radius) {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dy, dz) || 1e-4;
+    const ax = [dx / len, dy / len, dz / len];
+    // Orthonormal basis around bone axis
+    const up = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const u0 = [ax[1] * up[2] - ax[2] * up[1], ax[2] * up[0] - ax[0] * up[2], ax[0] * up[1] - ax[1] * up[0]];
+    const ul = Math.hypot(u0[0], u0[1], u0[2]) || 1.0;
+    const u = [u0[0] / ul * radius, u0[1] / ul * radius, u0[2] / ul * radius];
+    const v = [
+      (ax[1] * u[2] - ax[2] * u[1]),
+      (ax[2] * u[0] - ax[0] * u[2]),
+      (ax[0] * u[1] - ax[1] * u[0])
+    ];
+    const mid = [p0[0] + dx * 0.24, p0[1] + dy * 0.24, p0[2] + dz * 0.24];
+    const ring = [
+      [mid[0] + u[0], mid[1] + u[1], mid[2] + u[2]],
+      [mid[0] + v[0], mid[1] + v[1], mid[2] + v[2]],
+      [mid[0] - u[0], mid[1] - u[1], mid[2] - u[2]],
+      [mid[0] - v[0], mid[1] - v[1], mid[2] - v[2]]
+    ];
+    const seg = (a, b) => {
+      arrPos.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+      arrCol.push(col[0], col[1], col[2], col[0], col[1], col[2]);
+    };
+    for (let i = 0; i < 4; i++) {
+      seg(p0, ring[i]);
+      seg(ring[i], p1);
+      seg(ring[i], ring[(i + 1) & 3]);
+    }
+    seg(p0, p1);
+  }
+
+  function renderBonesOverlay(pose) {
+    if (!ensureCageGL()) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    // Bone 1 (LowerJaw): TMJ Pivot -> Rotated Chin/Lower Lip Tip
+    const aJ = pose.jawOpen * JAW_MAX_RAD;
+    const yawJ = pose.jawSide * JAW_YAW_RAD;
+    const caJ = Math.cos(aJ), saJ = Math.sin(aJ);
+    const cyJ = Math.cos(yawJ), syJ = Math.sin(yawJ);
+    const jawHead = [
+      HEAD_ORIGIN[0] + JAW_PIVOT_L[0],
+      HEAD_ORIGIN[1] + JAW_PIVOT_L[1] - 0.0010 * pose.jawOpen,
+      HEAD_ORIGIN[2] + JAW_PIVOT_L[2] + 0.0075 * pose.jawOpen
+    ];
+    const rJx = JAW_TIP_L[0] - JAW_PIVOT_L[0], rJy = JAW_TIP_L[1] - JAW_PIVOT_L[1], rJz = JAW_TIP_L[2] - JAW_PIVOT_L[2];
+    const rJy1 = caJ * rJy - saJ * rJz, rJz1 = saJ * rJy + caJ * rJz;
+    const rJx2 = cyJ * rJx - syJ * rJz1, rJz2 = syJ * rJx + cyJ * rJz1;
+    const jawTail = [jawHead[0] + rJx2, jawHead[1] + rJy1, jawHead[2] + rJz2];
+
+    // Bone 2 (UpperLip): Maxilla Pivot -> Rotated Upper Lip Tip
+    const aU = -pose.upperLift * UPPER_MAX_RAD;
+    const caU = Math.cos(aU), saU = Math.sin(aU);
+    const upHead = [
+      HEAD_ORIGIN[0] + UPPER_PIVOT_L[0],
+      HEAD_ORIGIN[1] + UPPER_PIVOT_L[1],
+      HEAD_ORIGIN[2] + UPPER_PIVOT_L[2]
+    ];
+    const rUx = UPPER_TIP_L[0] - UPPER_PIVOT_L[0], rUy = UPPER_TIP_L[1] - UPPER_PIVOT_L[1], rUz = UPPER_TIP_L[2] - UPPER_PIVOT_L[2];
+    const upTail = [
+      upHead[0] + rUx,
+      upHead[1] + (caU * rUy - saU * rUz),
+      upHead[2] + (saU * rUy + caU * rUz) + 0.0025 * Math.max(pose.upperLift, 0.0) + 0.0045 * Math.max(pose.lipRound, 0.0)
+    ];
+
+    const lPos = [], lCol = [];
+    // Left & right TMJ condyle hinge axis bar for Bone 1
+    lPos.push(jawHead[0] - 0.056, jawHead[1], jawHead[2], jawHead[0] + 0.056, jawHead[1], jawHead[2]);
+    lCol.push(0.22, 0.82, 0.94, 0.22, 0.82, 0.94);
+
+    pushBoneOctahedron(lPos, lCol, jawHead, jawTail, [0.23, 0.85, 0.96], 0.0085); // Cyan: Bone 1 LowerJaw
+    pushBoneOctahedron(lPos, lCol, upHead,  upTail,  [1.00, 0.80, 0.14], 0.0052); // Gold: Bone 2 UpperLip
+
+    const ptPos = new Float32Array([
+      jawHead[0], jawHead[1], jawHead[2],
+      jawTail[0], jawTail[1], jawTail[2],
+      upHead[0],  upHead[1],  upHead[2],
+      upTail[0],  upTail[1],  upTail[2],
+      jawHead[0] - 0.056, jawHead[1], jawHead[2],
+      jawHead[0] + 0.056, jawHead[1], jawHead[2]
+    ]);
+    const ptCol = new Float32Array([
+      0.23, 0.85, 0.96,  0.65, 0.96, 1.00,
+      1.00, 0.80, 0.14,  1.00, 0.94, 0.58,
+      0.23, 0.85, 0.96,  0.23, 0.85, 0.96
+    ]);
+
+    gl.useProgram(cageGL.prog);
+    gl.uniform2f(cageGL.uRes, canvas.width, canvas.height);
+    gl.uniform2f(cageGL.uRot, rot[0], rot[1]);
+    gl.uniform1f(cageGL.uZoom, zoom);
+    gl.uniform1f(cageGL.uPanY, panY);
+    gl.uniform1i(cageGL.uOrtho, ortho);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1i(cageGL.uSolid, 0);
+    gl.uniform1f(cageGL.uPull, 0.0);
+
+    gl.bindVertexArray(cageGL.boneLineVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.boneLinePosVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lPos), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locPos);
+    gl.vertexAttribPointer(cageGL.locPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.boneLineColVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lCol), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locCol);
+    gl.vertexAttribPointer(cageGL.locCol, 3, gl.FLOAT, false, 0, 0);
+    if (cageGL.locNrm >= 0) gl.disableVertexAttribArray(cageGL.locNrm);
+    gl.uniform1i(cageGL.uIsPt, 0);
+    gl.uniform1f(cageGL.uAlpha, 0.88);
+    gl.drawArrays(gl.LINES, 0, lPos.length / 3);
+
+    gl.bindVertexArray(cageGL.bonePtVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.bonePtPosVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, ptPos, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locPos);
+    gl.vertexAttribPointer(cageGL.locPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cageGL.bonePtColVBO);
+    gl.bufferData(gl.ARRAY_BUFFER, ptCol, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(cageGL.locCol);
+    gl.vertexAttribPointer(cageGL.locCol, 3, gl.FLOAT, false, 0, 0);
+    if (cageGL.locNrm >= 0) gl.disableVertexAttribArray(cageGL.locNrm);
+    gl.uniform1i(cageGL.uIsPt, 1);
+    gl.uniform1f(cageGL.uPtSz, 9.5 * dpr);
+    gl.uniform1f(cageGL.uAlpha, 0.98);
+    gl.drawArrays(gl.POINTS, 0, ptPos.length / 3);
+
+    gl.disable(gl.BLEND);
+    gl.useProgram(mainProg);
+    gl.bindVertexArray(mainVAO);
+  }
+
+  function render() {
+    if (!cageGL || cageMode === 0) return;
+    syncActivePose(mouthPose);
+    const isS2 = (cageMode === 3 || cageMode === 4);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    gl.useProgram(cageGL.prog);
+    gl.uniform2f(cageGL.uRes, canvas.width, canvas.height);
+    gl.uniform2f(cageGL.uRot, rot[0], rot[1]);
+    gl.uniform1f(cageGL.uZoom, zoom);
+    gl.uniform1f(cageGL.uPanY, panY);
+    gl.uniform1i(cageGL.uOrtho, ortho);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    if (cageMode === 4) {
+      gl.clearColor(0.055, 0.060, 0.075, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.colorMask(true, true, true, true);
+      gl.uniform1i(cageGL.uSolid, 1);
+    } else {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.colorMask(false, false, false, false);
+      gl.uniform1i(cageGL.uSolid, 0);
+    }
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.5, 4.0);
+    gl.uniform1f(cageGL.uPull, 0.0);
+    gl.uniform1f(cageGL.uPtSz, 1.0);
+    gl.uniform1f(cageGL.uAlpha, 1.0);
+    gl.uniform1i(cageGL.uIsPt, 0);
+    gl.bindVertexArray(cageGL.triVAO);
+    gl.drawElements(gl.TRIANGLES, cageGL.triCount, gl.UNSIGNED_SHORT, 0);
+
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1i(cageGL.uSolid, 0);
+    gl.uniform1f(cageGL.uPull, isS2 ? 0.0020 : 0.0026);
+    gl.uniform1f(cageGL.uAlpha, cageMode === 4 ? 0.25 : (cageMode === 3 ? 0.72 : 0.88));
+    gl.uniform1i(cageGL.uIsPt, 0);
+    gl.bindVertexArray(cageGL.lineVAO);
+    gl.drawArrays(gl.LINES, 0, cageGL.lineVertCount);
+
+    if (cageMode === 2) {
+      gl.uniform1f(cageGL.uPull, 0.004);
+      gl.uniform1f(cageGL.uPtSz, 6.5 * dpr);
+      gl.uniform1f(cageGL.uAlpha, 0.96);
+      gl.uniform1i(cageGL.uIsPt, 1);
+      gl.bindVertexArray(cageGL.poleVAO);
+      gl.drawArrays(gl.POINTS, 0, cageGL.poleVertCount);
+    }
+
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(mainProg);
+    gl.bindVertexArray(mainVAO);
+  }
+
+  return { ensureStage1, ensureStage2, exportOBJ, exportGLB, render, renderBonesOverlay };
+})();
+
+// =========================================================================
+// 5. 2-BONE MOUTH POSE STATE & TEXT-TO-VISEME TALKING ENGINE
+// =========================================================================
+const mouthPose = {
+  jawOpen: 0.0,
+  jawSide: 0.0,
+  upperLift: 0.0,
+  lipRound: 0.0,
+  tongueLift: 0.0
+};
+const targetPose = {
+  jawOpen: 0.0,
+  jawSide: 0.0,
+  upperLift: 0.0,
+  lipRound: 0.0,
+  tongueLift: 0.0
+};
+
+const VISEME_LIBRARY = {
+  REST: { jawOpen: 0.00, jawSide: 0.00, upperLift: 0.00,  lipRound:  0.00, tongueLift: 0.00 },
+  AA:   { jawOpen: 0.68, jawSide: 0.00, upperLift: 0.36,  lipRound:  0.08, tongueLift: 0.08 },
+  EE:   { jawOpen: 0.24, jawSide: 0.00, upperLift: 0.50,  lipRound: -0.44, tongueLift: 0.25 },
+  OO:   { jawOpen: 0.34, jawSide: 0.00, upperLift: 0.14,  lipRound:  0.90, tongueLift: 0.10 },
+  OH:   { jawOpen: 0.54, jawSide: 0.00, upperLift: 0.24,  lipRound:  0.55, tongueLift: 0.06 },
+  FV:   { jawOpen: 0.14, jawSide: 0.00, upperLift: 0.64,  lipRound: -0.10, tongueLift: 0.00 },
+  LTH:  { jawOpen: 0.28, jawSide: 0.00, upperLift: 0.28,  lipRound: -0.12, tongueLift: 0.92 },
+  SZ:   { jawOpen: 0.12, jawSide: 0.02, upperLift: 0.42,  lipRound: -0.26, tongueLift: 0.38 },
+  SH:   { jawOpen: 0.22, jawSide: 0.00, upperLift: 0.35,  lipRound:  0.48, tongueLift: 0.42 },
+  MBP:  { jawOpen: 0.00, jawSide: 0.00, upperLift: -0.18, lipRound:  0.14, tongueLift: 0.00 },
+  WIDE: { jawOpen: 0.96, jawSide: 0.00, upperLift: 0.68,  lipRound:  0.06, tongueLift: 0.20 }
+};
+
+let speechActive = false;
+let voiceEnabled = true;
+let speechTimeline = [];
+let speechStartMs = 0;
+
+function textToVisemeTimeline(text) {
+  const s = (text || '').toLowerCase();
+  const events = [];
+  let t = 0.0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const next = s[i + 1] || '';
+    const pair = ch + next;
+    let v = null, dur = 0.085;
+
+    if (pair === 'th') { v = 'LTH'; dur = 0.10; i++; }
+    else if (pair === 'sh' || pair === 'ch') { v = 'SH'; dur = 0.10; i++; }
+    else if (pair === 'oo' || pair === 'ou' || pair === 'ow') { v = 'OO'; dur = 0.13; i++; }
+    else if (pair === 'ee' || pair === 'ea') { v = 'EE'; dur = 0.12; i++; }
+    else if (ch === 'a') { v = 'AA'; dur = 0.11; }
+    else if (ch === 'e' || ch === 'i' || ch === 'y') { v = 'EE'; dur = 0.095; }
+    else if (ch === 'o') { v = 'OH'; dur = 0.11; }
+    else if (ch === 'u' || ch === 'w' || ch === 'q') { v = 'OO'; dur = 0.105; }
+    else if (ch === 'm' || ch === 'b' || ch === 'p') { v = 'MBP'; dur = 0.085; }
+    else if (ch === 'f' || ch === 'v') { v = 'FV'; dur = 0.095; }
+    else if (ch === 'l' || ch === 't' || ch === 'd' || ch === 'n') { v = 'LTH'; dur = 0.080; }
+    else if (ch === 's' || ch === 'z' || ch === 'c') { v = 'SZ'; dur = 0.085; }
+    else if (ch === 'r' || ch === 'k' || ch === 'g' || ch === 'h') { v = 'OH'; dur = 0.080; }
+    else if (ch === ',' || ch === ';' || ch === ':') { v = 'REST'; dur = 0.18; }
+    else if (ch === '.' || ch === '!' || ch === '?') { v = 'REST'; dur = 0.28; }
+    else if (ch === ' ') { v = 'REST'; dur = 0.055; }
+
+    if (v) {
+      events.push({ time: t, viseme: v });
+      t += dur;
+    }
+  }
+  events.push({ time: t, viseme: 'REST' });
+  return { events, totalSec: t + 0.22 };
+}
+
+function syncSlidersFromTarget() {
+  const setVal = (slId, valId, v) => {
+    const sl = document.getElementById(slId);
+    const tx = document.getElementById(valId);
+    if (sl) sl.value = v.toFixed(2);
+    if (tx) tx.textContent = v.toFixed(2);
+  };
+  setVal('sl-jaw', 'val-jaw', mouthPose.jawOpen);
+  setVal('sl-jawside', 'val-jawside', mouthPose.jawSide);
+  setVal('sl-upper', 'val-upper', mouthPose.upperLift);
+  setVal('sl-round', 'val-round', mouthPose.lipRound);
+  setVal('sl-tongue', 'val-tongue', mouthPose.tongueLift);
+  const jd = document.getElementById('val-jaw-deg');
+  if (jd) jd.textContent = (mouthPose.jawOpen * JAW_MAX_RAD * 180 / Math.PI).toFixed(1) + '°';
+  const ud = document.getElementById('val-upper-deg');
+  if (ud) ud.textContent = (mouthPose.upperLift * UPPER_MAX_RAD * 180 / Math.PI).toFixed(1) + '°';
+}
+
+function stopSpeech(resetToRest = true) {
+  speechActive = false;
+  try {
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  } catch (e) {}
+  const btn = document.getElementById('btn-talk');
+  if (btn) {
+    btn.textContent = '▶ Talk';
+    btn.classList.remove('speaking');
+  }
+  const pill = document.getElementById('cur-viseme');
+  if (pill) pill.textContent = 'REST';
+  if (resetToRest) Object.assign(targetPose, VISEME_LIBRARY.REST);
+}
+
+window.toggleTalk = () => {
+  if (speechActive) {
+    stopSpeech(true);
+    return;
+  }
+  const textEl = document.getElementById('talk-text');
+  const txt = (textEl && textEl.value.trim()) ? textEl.value.trim() : 'Hello! My two mouth bones move to talk.';
+  const built = textToVisemeTimeline(txt);
+  speechTimeline = built.events;
+  speechStartMs = performance.now();
+  speechActive = true;
+
+  const btn = document.getElementById('btn-talk');
+  if (btn) {
+    btn.textContent = '■ Stop';
+    btn.classList.add('speaking');
+  }
+
+  if (voiceEnabled && typeof window.speechSynthesis !== 'undefined') {
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(txt);
+      utt.rate = 0.96;
+      utt.pitch = 1.06;
+      utt.onend = () => { if (speechActive) stopSpeech(true); };
+      window.speechSynthesis.speak(utt);
+    } catch (e) {
+      // Visual lip-sync continues smoothly even without browser TTS
+    }
+  }
+  showToast('Talking with Bone 1 (LowerJaw) + Bone 2 (UpperLip)');
+};
+
+window.toggleVoice = () => {
+  voiceEnabled = !voiceEnabled;
+  const b = document.getElementById('btn-voice');
+  if (b) {
+    b.textContent = voiceEnabled ? 'Voice: On' : 'Voice: Mute';
+    b.classList.toggle('active', voiceEnabled);
+  }
+  if (!voiceEnabled) {
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  }
+};
+
+window.runDemoPhrase = (kind) => {
+  const el = document.getElementById('talk-text');
+  if (el && kind === 'wide') {
+    el.value = 'Ahhh... Ooooh... Eeeee! Look closely at the teeth, gums, and tongue moving with the jaw.';
+  }
+  if (speechActive) stopSpeech(false);
+  window.toggleTalk();
+};
+
+window.setPosePreset = (name) => {
+  stopSpeech(false);
+  const key = name.toUpperCase();
+  const p = VISEME_LIBRARY[key] || VISEME_LIBRARY.REST;
+  Object.assign(targetPose, p);
+  const pill = document.getElementById('cur-viseme');
+  if (pill) pill.textContent = key;
+};
+
+window.resetMouthPose = () => {
+  stopSpeech(true);
+  Object.assign(targetPose, VISEME_LIBRARY.REST);
+};
+
+// =========================================================================
+// 6. WEBGL2 SETUP, UI CONTROLS & INPUT HANDLING
+// =========================================================================
+const canvas = document.getElementById('gl');
+const gl = canvas ? canvas.getContext('webgl2') : null;
+
+let rot = [0.32, 0.04];
+let zoom = 0.44;
+let panY = 0.00;
+let targetRot = [0.32, 0.04];
+let targetZoom = 0.44;
+let targetPanY = 0.00;
+let ortho = 0;
+let matMode = 1;     // 0: Portrait, 1: Studio Clay (Reference), 2: Warm Clay, 3: Zebra
+let quadMode = 0;    // 0: Off, 1: Wire + Seams, 2: Wire Only, 3: Face Regions
+let quadDensity = 1; // 0: Stage 1, 1: Mid, 2: Stage 2
+let cageMode = 0;    // 0: Off, 1: S1 Wire, 2: S1 + Poles, 3: S2 SubD, 4: S2 Lit Mesh
+let mouthView = 0;   // 0: Full Head, 1: Cheek Cutaway, 2: Mouth Bag Only
+let showBones = true;
+
+let mainProg = null, mainVAO = null, uniforms = {};
+
+function showError(msg) {
+  const errBox = document.createElement('div');
+  errBox.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;background:#3b1219;color:#ffb4b4;padding:12px 16px;border-radius:8px;border:1px solid #7f1d1d;font-size:13px;z-index:999;white-space:pre-wrap;';
+  errBox.textContent = msg;
+  document.body.appendChild(errBox);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw new Error('Shader compile error:\n' + info);
+  }
+  return s;
+}
+
+function initGL() {
+  if (!gl) {
+    showError('WebGL2 is not supported in this browser.');
+    return false;
+  }
+  try {
+    mainProg = gl.createProgram();
+    gl.attachShader(mainProg, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(mainProg, compile(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(mainProg);
+    if (!gl.getProgramParameter(mainProg, gl.LINK_STATUS)) {
+      throw new Error('Program link error:\n' + gl.getProgramInfoLog(mainProg));
+    }
+    gl.useProgram(mainProg);
+
+    mainVAO = gl.createVertexArray();
+    gl.bindVertexArray(mainVAO);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(mainProg, 'a_pos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+
+    uniforms = {
+      res:   gl.getUniformLocation(mainProg, 'u_res'),
+      rot:   gl.getUniformLocation(mainProg, 'u_rot'),
+      zoom:  gl.getUniformLocation(mainProg, 'u_zoom'),
+      panY:  gl.getUniformLocation(mainProg, 'u_panY'),
+      ortho: gl.getUniformLocation(mainProg, 'u_ortho'),
+      mat:   gl.getUniformLocation(mainProg, 'u_matMode'),
+      quad:  gl.getUniformLocation(mainProg, 'u_quadMode'),
+      dens:  gl.getUniformLocation(mainProg, 'u_quadDensity'),
+      mview: gl.getUniformLocation(mainProg, 'u_mouthView'),
+      jaw:   gl.getUniformLocation(mainProg, 'u_jawOpen'),
+      jside: gl.getUniformLocation(mainProg, 'u_jawSide'),
+      upper: gl.getUniformLocation(mainProg, 'u_upperLift'),
+      round: gl.getUniformLocation(mainProg, 'u_lipRound'),
+      tong:  gl.getUniformLocation(mainProg, 'u_tongueLift')
+    };
+    return true;
+  } catch (err) {
+    showError(err && err.message ? err.message : String(err));
+    return false;
+  }
+}
+
+function bindRigSlider(id, prop) {
+  const sl = document.getElementById(id);
+  if (!sl) return;
+  sl.addEventListener('input', () => {
+    if (speechActive) stopSpeech(false);
+    targetPose[prop] = parseFloat(sl.value);
+    mouthPose[prop] = targetPose[prop];
+    const pill = document.getElementById('cur-viseme');
+    if (pill) pill.textContent = 'MANUAL';
+    syncSlidersFromTarget();
+  });
+}
+bindRigSlider('sl-jaw', 'jawOpen');
+bindRigSlider('sl-jawside', 'jawSide');
+bindRigSlider('sl-upper', 'upperLift');
+bindRigSlider('sl-round', 'lipRound');
+bindRigSlider('sl-tongue', 'tongueLift');
+
+window.setView = (rx, ry, isOrtho, btn) => {
+  targetRot = [rx, ry];
+  ortho = isOrtho;
+  document.querySelectorAll('#ui button:not(.focus-btn):not(.quad-btn):not(.cage-btn):not(.bone-btn):not(.view-btn):not(.exp-btn):not(#btn-mat):not(#btn-audit):not(#btn-rig)').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+};
+
+window.setFocus = (yOff, zDist, optRotX, btn) => {
+  targetPanY = yOff;
+  targetZoom = zDist;
+  if (optRotX !== null) {
+    targetRot = [optRotX, 0.03];
+    ortho = 0;
+    document.querySelectorAll('#ui button:not(.focus-btn):not(.quad-btn):not(.cage-btn):not(.bone-btn):not(.view-btn):not(.exp-btn):not(#btn-mat):not(#btn-audit):not(#btn-rig)').forEach(b => b.classList.remove('active'));
+    document.getElementById('btn-persp').classList.add('active');
+  }
+  document.querySelectorAll('.focus-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+};
+
+window.toggleMouthView = () => {
+  mouthView = (mouthView + 1) % 3;
+  const labels = ['View: Full Head', 'View: Cheek Cut', 'View: Mouth Bag'];
+  const b = document.getElementById('btn-mview');
+  b.textContent = labels[mouthView];
+  b.classList.toggle('active', mouthView !== 0);
+  if (mouthView > 0 && targetPose.jawOpen < 0.35 && !speechActive) {
+    Object.assign(targetPose, VISEME_LIBRARY.WIDE);
+    targetPanY = -0.044;
+    targetZoom = 0.21;
+    showToast(mouthView === 1 ? 'Cheek Cutaway + Wide Open pose' : 'Isolated Mouth Bag + Wide Open pose');
+  }
+};
+
+window.toggleBones = () => {
+  showBones = !showBones;
+  const b = document.getElementById('btn-bones');
+  b.textContent = showBones ? 'Bones: On' : 'Bones: Off';
+  b.classList.toggle('active', showBones);
+};
+
+window.toggleQuad = () => {
+  quadMode = (quadMode + 1) % 4;
+  const labels = ['Quads: Off', 'Quads: Wire + Seams', 'Quads: Wire Only', 'Quads: Regions'];
+  const b = document.getElementById('btn-quad');
+  b.textContent = labels[quadMode];
+  b.classList.toggle('active', quadMode !== 0);
+};
+
+window.toggleCage = () => {
+  cageMode = (cageMode + 1) % 5;
+  const labels = ['Cage: Off', 'Cage: S1 Wire', 'Cage: S1 + Poles', 'Cage: S2 SubD', 'Cage: S2 Mesh'];
+  const b = document.getElementById('btn-cage');
+  b.textContent = labels[cageMode];
+  b.classList.toggle('active', cageMode !== 0);
+  if (cageMode === 1 || cageMode === 2) {
+    const res = HeadCage.ensureStage1(true);
+    showToast('S1 Head + Mouth Bag: ' + res.topo.F + ' quads, χ=' + res.topo.euler + ', open=' + res.topo.openEdges);
+  } else if (cageMode === 3 || cageMode === 4) {
+    const res = HeadCage.ensureStage2(true);
+    showToast((cageMode === 4 ? 'Lit 3D Mesh: ' : 'S2 SubD: ') + res.topo.F + ' quads, χ=' + res.topo.euler + ', open=' + res.topo.openEdges);
+  }
+};
+
+window.toggleMat = () => {
+  matMode = (matMode + 1) % 4;
+  const labels = ['Mode: Portrait', 'Mode: Studio Clay', 'Mode: Warm Clay', 'Mode: Zebra'];
+  const b = document.getElementById('btn-mat');
+  b.textContent = labels[matMode];
+  b.classList.toggle('active', matMode === 0 || matMode === 1);
+};
+
+window.toggleRigPanel = () => {
+  const rig = document.getElementById('rig-panel');
+  const aud = document.getElementById('audit-panel');
+  if (aud.classList.contains('open')) {
+    aud.classList.remove('open');
+    document.getElementById('btn-audit').classList.remove('active');
+  }
+  const open = rig.classList.toggle('open');
+  document.getElementById('btn-rig').classList.toggle('active', open);
+};
+
+window.toggleAudit = () => {
+  const rig = document.getElementById('rig-panel');
+  const panel = document.getElementById('audit-panel');
+  if (rig.classList.contains('open')) {
+    rig.classList.remove('open');
+    document.getElementById('btn-rig').classList.remove('active');
+  }
+  const open = panel.classList.toggle('open');
+  document.getElementById('btn-audit').classList.toggle('active', open);
+};
+
+window.auditStage1 = () => {
+  const res = HeadCage.ensureStage1(cageMode === 1 || cageMode === 2);
+  showToast('S1 Verified: ' + res.topo.V + 'V / ' + res.topo.F + 'Q, χ=' + res.topo.euler + ', flip=' + res.topo.flippedEdges);
+};
+
+window.auditStage2 = () => {
+  const res = HeadCage.ensureStage2(cageMode === 3 || cageMode === 4);
+  showToast('S2 Verified: ' + res.topo.V + 'V / ' + res.topo.F + 'Q, χ=' + res.topo.euler + ', vol=' + (res.geom.volumeM3 * 1000).toFixed(2) + ' L');
+};
+
+window.exportHeadOBJ = (stage) => {
+  try {
+    const r = HeadCage.exportOBJ(stage);
+    showToast('Exported ' + r.name + ' (' + r.F + ' quads)');
+  } catch (e) { showError(String(e)); }
+};
+
+window.exportHeadGLB = (stage) => {
+  try {
+    const r = HeadCage.exportGLB(stage);
+    showToast('Exported ' + r.name + ' (' + r.V + ' verts, ' + (r.bytes / 1024).toFixed(0) + ' KB)');
+  } catch (e) { showError(String(e)); }
+};
+
+// Mouse & Touch Orbit / Zoom / Pan
+let drag = false, lx = 0, ly = 0, lastPinch = 0;
+
+canvas.addEventListener('mousedown', e => { drag = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('mouseup', () => { drag = false; });
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  if (e.shiftKey) {
+    targetPanY = Math.max(-0.20, Math.min(0.18, targetPanY + (e.clientY - ly) * 0.0005));
+    panY = targetPanY;
+  } else {
+    targetRot[0] -= (e.clientX - lx) * 0.008;
+    targetRot[1] = Math.max(-1.45, Math.min(1.45, targetRot[1] + (e.clientY - ly) * 0.008));
+    rot[0] = targetRot[0];
+    rot[1] = targetRot[1];
+  }
+  lx = e.clientX; ly = e.clientY;
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const step = e.deltaY * 0.0006 * Math.max(0.35, targetZoom);
+  targetZoom = Math.max(0.14, Math.min(1.25, targetZoom + step));
+}, { passive: false });
+
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    drag = true; lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    drag = false;
+    lastPinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length === 1 && drag) {
+    targetRot[0] -= (e.touches[0].clientX - lx) * 0.008;
+    targetRot[1] = Math.max(-1.45, Math.min(1.45, targetRot[1] + (e.touches[0].clientY - ly) * 0.008));
+    rot[0] = targetRot[0]; rot[1] = targetRot[1];
+    lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (lastPinch > 0) {
+      targetZoom = Math.max(0.14, Math.min(1.25, targetZoom * (lastPinch / dist)));
+      zoom = targetZoom;
+    }
+    lastPinch = dist;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { drag = false; lastPinch = 0; });
+
+// Resize & Render Loop
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(window.innerWidth * dpr);
+  const h = Math.floor(window.innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    if (gl) gl.viewport(0, 0, w, h);
+  }
+}
+window.addEventListener('resize', resize);
+
+let fpsFrames = 0, fpsLast = performance.now();
+function loop() {
+  resize();
+  rot[0] += (targetRot[0] - rot[0]) * 0.14;
+  rot[1] += (targetRot[1] - rot[1]) * 0.14;
+  zoom   += (targetZoom - zoom) * 0.14;
+  panY   += (targetPanY - panY) * 0.14;
+
+  // Step active text-to-viseme speech timeline
+  if (speechActive && speechTimeline.length > 0) {
+    const elapsed = (performance.now() - speechStartMs) * 0.001;
+    let activeV = 'REST';
+    for (let i = 0; i < speechTimeline.length; i++) {
+      if (elapsed >= speechTimeline[i].time) activeV = speechTimeline[i].viseme;
+      else break;
+    }
+    const vis = VISEME_LIBRARY[activeV] || VISEME_LIBRARY.REST;
+    // Subtle natural micro jaw asymmetry during speech
+    targetPose.jawOpen = vis.jawOpen;
+    targetPose.jawSide = vis.jawSide + 0.05 * Math.sin(elapsed * 5.2) * vis.jawOpen;
+    targetPose.upperLift = vis.upperLift;
+    targetPose.lipRound = vis.lipRound;
+    targetPose.tongueLift = vis.tongueLift;
+
+    const pill = document.getElementById('cur-viseme');
+    if (pill) pill.textContent = activeV;
+
+    const lastT = speechTimeline[speechTimeline.length - 1].time;
+    if (elapsed > lastT + 0.25) {
+      stopSpeech(true);
+    }
+  }
+
+  // Smooth spring interpolation for both mouth bones & tongue
+  const ease = speechActive ? 0.26 : 0.18;
+  mouthPose.jawOpen    += (targetPose.jawOpen    - mouthPose.jawOpen) * ease;
+  mouthPose.jawSide    += (targetPose.jawSide    - mouthPose.jawSide) * ease;
+  mouthPose.upperLift  += (targetPose.upperLift  - mouthPose.upperLift) * ease;
+  mouthPose.lipRound   += (targetPose.lipRound   - mouthPose.lipRound) * ease;
+  mouthPose.tongueLift += (targetPose.tongueLift - mouthPose.tongueLift) * ease;
+  syncSlidersFromTarget();
+
+  gl.useProgram(mainProg);
+  gl.uniform2f(uniforms.res, canvas.width, canvas.height);
+  gl.uniform2f(uniforms.rot, rot[0], rot[1]);
+  gl.uniform1f(uniforms.zoom, zoom);
+  gl.uniform1f(uniforms.panY, panY);
+  gl.uniform1i(uniforms.ortho, ortho);
+  gl.uniform1i(uniforms.mat, matMode);
+  gl.uniform1i(uniforms.quad, quadMode);
+  gl.uniform1i(uniforms.dens, quadDensity);
+  gl.uniform1i(uniforms.mview, mouthView);
+  gl.uniform1f(uniforms.jaw, mouthPose.jawOpen);
+  gl.uniform1f(uniforms.jside, mouthPose.jawSide);
+  gl.uniform1f(uniforms.upper, mouthPose.upperLift);
+  gl.uniform1f(uniforms.round, mouthPose.lipRound);
+  gl.uniform1f(uniforms.tong, mouthPose.tongueLift);
+  gl.bindVertexArray(mainVAO);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+  if (cageMode > 0) HeadCage.render();
+  if (showBones) HeadCage.renderBonesOverlay(mouthPose);
+
+  fpsFrames++;
+  const now = performance.now();
+  if (now - fpsLast > 500) {
+    const fpsEl = document.getElementById('live-fps');
+    if (fpsEl) fpsEl.textContent = Math.round((fpsFrames * 1000) / (now - fpsLast)) + ' fps';
+    fpsFrames = 0;
+    fpsLast = now;
+  }
+  requestAnimationFrame(loop);
+}
+
+function startApp() {
+  if (window.__c2HeadStarted) return;
+  window.__c2HeadStarted = true;
+  if (initGL()) loop();
+}
+
+window.addEventListener('load', startApp);
+if (document.readyState === 'complete') startApp();
+</script>
+</body>
+</html>

@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { AnatomicalLandmark, MeshData } from '../types';
 import { clamp, smoothstep } from '../geometry/math';
 import { computeVertexCurvature } from '../procedural/sculptFields';
+import {
+  applyNostrilShadeVertexColors,
+  HeadFrameMetrics,
+  measureHeadFrame,
+} from '../procedural/quadAnatomy/faceLab';
 
 /**
  * Procedural PBR skin synthesis & shading engine ported from RPGForge's
@@ -325,8 +330,8 @@ export const SKIN_MATERIAL_DEFAULTS = {
   sheenRoughness: 0.68,
   sheenColorHex: 0xe8a88c,
   /** Delicate lipid specular sheen without wet/plastic appearance. */
-  clearcoat: 0.22,
-  clearcoatRoughness: 0.42,
+  clearcoat: 0.08,
+  clearcoatRoughness: 0.58,
   /** Triplanar dermal micro-normal strength in object-space meters. */
   triplanarNormalStrength: 0.24,
   /** World/object-space tiling frequency (cycles per meter). */
@@ -1039,6 +1044,10 @@ export interface AnatomicalSkinColorOptions {
   profileId?: SkinProfileId;
   colorHex?: string;
   luminosity?: number;
+  nostrilShade?: number;
+  mouthOpen?: number;
+  subTags?: ArrayLike<number>;
+  faceFrame?: HeadFrameMetrics;
 }
 
 export function computeAnatomicalSkinColors(
@@ -1109,7 +1118,6 @@ export function computeAnatomicalSkinColors(
     }
   }
 
-  const headLm = lmMap.get('head');
   const neckLm = lmMap.get('neck');
   const chestLm = lmMap.get('chest');
   const pelvisLm = lmMap.get('pelvis');
@@ -1126,21 +1134,23 @@ export function computeAnatomicalSkinColors(
   const footL = lmMap.get('foot_L');
   const footR = lmMap.get('foot_R');
 
-  const headY = headLm ? headLm[1] : minY + H * 0.905;
-  const headZ = headLm ? headLm[2] : 0.014 * H;
   const neckY = neckLm ? neckLm[1] : minY + H * 0.835;
   const chestY = chestLm ? chestLm[1] : minY + H * 0.725;
   const pelvisY = pelvisLm ? pelvisLm[1] : minY + H * 0.50;
   const headH = Math.max(0.11, (maxY - neckY) * 0.84);
+  const ff = opts.faceFrame ?? measureHeadFrame(mesh, landmarks, opts.subTags);
 
-  const eyeY = headY - headH * 0.005;
-  const noseTipY = headY - headH * 0.155;
-  const mouthY = headY - headH * 0.305;
-  const cheekY = headY - headH * 0.115;
-  const earY = headY - headH * 0.065;
-  const faceFrontZ = headZ + headH * 0.34;
+  const eyeY = ff.eyeY;
+  const noseTipY = ff.noseTipY;
+  const mouthY = ff.mouthY;
+  const cheekY = eyeY - (eyeY - mouthY) * 0.44;
+  const earY = ff.earCenterY;
+  const faceFrontZ = ff.eyeFrontZ;
+  const eyeSpaceX = ff.eyeSpacingX;
+  const browY = ff.browY;
 
   const regIds = mesh.regionIds;
+  const subTags = opts.subTags;
 
   for (let i = 0; i < vCount; i++) {
     const o = i * 3;
@@ -1182,6 +1192,7 @@ export function computeAnatomicalSkinColors(
     let vascular = 0.0;
     let roseShift = 0.0;
     let shadowDepth = 0.0;
+    let oralShade = 0.0;
 
     if (y > neckY - 0.03 * H) {
       const frontMask = smoothstep(-0.15, 0.55, nz);
@@ -1189,78 +1200,143 @@ export function computeAnatomicalSkinColors(
 
       const cheek =
         gauss3(
-          absX - headH * 0.175,
+          absX - eyeSpaceX * 1.18,
           y - cheekY,
-          z - (headZ + headH * 0.27),
-          headH * 0.14,
-          headH * 0.105,
-          headH * 0.20
+          z - (ff.eyeFrontZ - headH * 0.03),
+          headH * 0.13,
+          headH * 0.095,
+          headH * 0.18
         ) * frontMask;
-      vascular += cheek * 0.36;
-      roseShift += cheek * 0.18;
+      vascular += cheek * 0.34;
+      roseShift += cheek * 0.17;
 
       const nose =
         gauss3(
           absX,
           y - noseTipY,
-          z - (faceFrontZ + headH * 0.10),
-          headH * 0.075,
-          headH * 0.065,
-          headH * 0.16
+          z - ff.noseTipZ,
+          headH * 0.068,
+          headH * 0.056,
+          headH * 0.14
         ) * frontMask;
-      vascular += nose * 0.40;
-      roseShift += nose * 0.14;
+      vascular += nose * 0.34;
+      roseShift += nose * 0.12;
 
-      // Cupid's-bow aligned soft rose lip vermilion
+      // Bilateral nostril pocket depth & subtle alar wing crease shadow beneath nose tip
+      const nostrilCavShade =
+        Math.exp(-Math.pow((absX - headH * 0.032) / (headH * 0.015), 2)) *
+        Math.exp(-Math.pow((y - (ff.noseBaseY + headH * 0.008)) / (headH * 0.015), 2)) *
+        (1.0 - smoothstep(ff.noseTipZ - headH * 0.030, ff.noseTipZ - headH * 0.006, z)) *
+        smoothstep(-0.30, 0.55, nz);
+      const alarCreaseShade =
+        Math.exp(-Math.pow((absX - headH * 0.062) / (headH * 0.014), 2)) *
+        Math.exp(-Math.pow((y - (ff.noseBaseY + headH * 0.014)) / (headH * 0.022), 2)) *
+        frontMask;
+      shadowDepth += nostrilCavShade * 0.52 + alarCreaseShade * 0.14;
+
+      // Cupid's-bow aligned lip vermilion + parting crease + dark open oral cavity (centered on mouthY ~0.248)
+      const openAmt = clamp(opts.mouthOpen ?? 0, 0, 1);
+      const lipSeamY = mouthY - headH * 0.002;
+      const jawDropY = openAmt * headH * 0.085;
+      const openCenterY = lipSeamY - jawDropY * 0.42;
+      const mouthLatT = Math.min(1, absX / (headH * 0.115));
       const lipBowOffset =
-        headH * 0.008 * Math.exp(-Math.pow((absX - headH * 0.034) / (headH * 0.026), 2));
-      const lips =
+        headH * 0.010 * Math.exp(-Math.pow((absX - headH * 0.030) / (headH * 0.020), 2)) -
+        headH * 0.005 * Math.exp(-Math.pow(absX / (headH * 0.018), 2));
+      const lipEnvH = headH * ((0.034 - 0.016 * mouthLatT * mouthLatT) + 0.044 * openAmt);
+      const mouthMask =
         gauss3(
           absX,
-          y - (mouthY + lipBowOffset),
-          z - (faceFrontZ + headH * 0.04),
-          headH * 0.115,
-          headH * 0.034,
-          headH * 0.13
-        ) * smoothstep(0.25, 0.80, nz);
-      roseShift += lips * 0.82;
-      shadowDepth += lips * 0.14;
+          y - (lipSeamY - jawDropY * 0.32 + lipBowOffset * (y > openCenterY ? 0.8 : 0.0)),
+          z - (faceFrontZ + headH * 0.05),
+          headH * 0.114,
+          Math.max(headH * 0.016, lipEnvH),
+          headH * 0.12
+        ) * smoothstep(0.18, 0.72, nz);
+      const lipParting =
+        Math.exp(-Math.pow((y - openCenterY) / (headH * (0.0085 + 0.018 * openAmt)), 2)) *
+        Math.exp(-Math.pow(absX / (headH * 0.110), 2.2)) *
+        smoothstep(0.16, 0.68, nz);
+      const oralCavityShade =
+        openAmt > 0.01
+          ? Math.exp(-Math.pow((y - (lipSeamY - jawDropY * 0.18)) / (headH * (0.022 + 0.042 * openAmt)), 2)) *
+            Math.exp(-Math.pow(absX / (headH * 0.095), 2)) *
+            (1.0 - smoothstep(faceFrontZ + headH * 0.012, faceFrontZ + headH * 0.078, z)) *
+            smoothstep(0.05, 0.60, nz) *
+            smoothstep(0.02, 0.30, openAmt)
+          : 0.0;
+      const lipCorner =
+        Math.exp(-Math.pow((absX - headH * 0.106) / (headH * 0.020), 2)) *
+        Math.exp(-Math.pow((y - openCenterY) / (headH * 0.018), 2)) *
+        smoothstep(0.15, 0.65, nz);
+      const underLipShade =
+        Math.exp(-Math.pow((y - (lipSeamY - jawDropY - headH * 0.046)) / (headH * 0.020), 2)) *
+        Math.exp(-Math.pow(absX / (headH * 0.076), 2)) *
+        smoothstep(0.18, 0.72, nz);
+      const philtrumShadow =
+        Math.exp(-Math.pow(absX / (headH * 0.022), 2)) *
+        Math.exp(-Math.pow((y - (lipSeamY + headH * 0.088)) / (headH * 0.032), 2)) *
+        smoothstep(0.22, 0.75, nz);
 
-      // Orbital socket & delicate upper almond lash-line depth
+      const st = subTags && i < subTags.length ? subTags[i] : 0;
+      const isOralBag = st === 24;
+      roseShift += (isOralBag ? 0.76 : mouthMask * 0.88 * (1.0 - oralCavityShade * 0.85));
+      oralShade = isOralBag
+        ? 0.56 + 0.42 * (1.0 - smoothstep(faceFrontZ - headH * 0.012, faceFrontZ + headH * 0.072, z))
+        : oralCavityShade;
+      shadowDepth +=
+        (isOralBag ? 0.46 : mouthMask * 0.14) +
+        lipParting * (0.44 * (1.0 - openAmt * 0.65)) +
+        lipCorner * 0.34 +
+        underLipShade * 0.22 +
+        philtrumShadow * 0.07;
+
+      // Deep realistic orbital socket & delicate upper almond lash-line depth
       const eyeSocket =
         gauss3(
-          absX - headH * 0.148,
-          y - eyeY,
-          z - (headZ + headH * 0.29),
-          headH * 0.095,
-          headH * 0.055,
+          absX - eyeSpaceX,
+          y - (eyeY + headH * 0.010),
+          z - ff.eyeFrontZ,
+          headH * 0.112,
+          headH * 0.074,
           headH * 0.16
         ) * frontMask;
-      shadowDepth += eyeSocket * 0.14;
-      vascular += eyeSocket * 0.06;
+      shadowDepth += eyeSocket * 0.28;
+      vascular += eyeSocket * 0.08;
 
-      // Subtle arched supraorbital brow tone
+      // Soft under-brow shadow supporting the sculpted 3D eyebrow ribbons
       const browArchY =
-        eyeY +
-        headH * 0.092 +
-        headH * 0.022 * Math.exp(-Math.pow((absX - headH * 0.165) / (headH * 0.065), 2));
+        browY +
+        headH * 0.012 * Math.exp(-Math.pow((absX - eyeSpaceX * 1.12) / (headH * 0.058), 2));
       const browTone =
-        gauss2(y - browArchY, z - (headZ + headH * 0.30), headH * 0.018, headH * 0.12) *
-        smoothstep(headH * 0.05, headH * 0.075, absX) *
-        (1.0 - smoothstep(headH * 0.21, headH * 0.25, absX)) *
+        gauss2(y - browArchY, z - ff.foreheadFrontZ, headH * 0.018, headH * 0.10) *
+        smoothstep(headH * 0.045, headH * 0.072, absX) *
+        (1.0 - smoothstep(eyeSpaceX + headH * 0.105, eyeSpaceX + headH * 0.145, absX)) *
         frontMask;
-      shadowDepth += browTone * 0.26;
+      shadowDepth += browTone * 0.20;
+
+      // Crisp sub-cheek contour separating cheekbones from jawline
+      const subCheek =
+        gauss3(
+          absX - eyeSpaceX * 1.55,
+          y - (mouthY + headH * 0.04),
+          z - (ff.eyeFrontZ - headH * 0.16),
+          headH * 0.105,
+          headH * 0.085,
+          headH * 0.16
+        ) * smoothstep(-0.20, 0.55, nz);
+      shadowDepth += subCheek * 0.12;
 
       const earSide =
-        smoothstep(0.58, 0.94, Math.abs(nx)) *
+        smoothstep(0.55, 0.92, Math.abs(nx)) *
         smoothstep(headH * 0.28, headH * 0.40, absX);
       const earBand = gauss2(
         y - earY,
-        z - (headZ - headH * 0.06),
-        headH * 0.15,
-        headH * 0.15
+        z - ff.earCenterZ,
+        headH * 0.14,
+        headH * 0.14
       );
-      vascular += earSide * earBand * 0.48;
+      vascular += earSide * earBand * 0.44;
 
       const forehead =
         smoothstep(eyeY + headH * 0.06, eyeY + headH * 0.22, y) *
@@ -1268,11 +1344,13 @@ export function computeAnatomicalSkinColors(
         frontMask;
       vascular -= forehead * 0.08;
 
-      const neckFold =
-        smoothstep(0.05, -0.75, ny) *
-        Math.exp(-Math.pow((y - (neckY + headH * 0.05)) / (headH * 0.20), 2));
-      shadowDepth += neckFold * 0.13;
-      vascular += neckFold * 0.18;
+      // Soft submandibular shadow tucked strictly beneath the jawline (never a hard collar line across neck)
+      const subJawShade =
+        smoothstep(-0.22, -0.78, ny) *
+        Math.exp(-Math.pow((y - (ff.yChin - headH * 0.02)) / (headH * 0.11), 2)) *
+        smoothstep(-0.25, 0.65, nz);
+      shadowDepth += subJawShade * 0.16;
+      vascular += subJawShade * 0.08;
     }
 
     const addJointWarmth = (
@@ -1308,8 +1386,8 @@ export function computeAnatomicalSkinColors(
     }
 
     const vW = clamp(vascular + upperFrontWarm * 0.12 - limbCool * 0.09, -0.09, 0.56);
-    const rW = clamp(roseShift, 0, 0.78);
-    const sD = clamp(shadowDepth, 0, 0.28);
+    const rW = clamp(roseShift, 0, 0.85);
+    const sD = clamp(shadowDepth, 0, 0.56);
 
     let cr = br * (aoR + ridgeLift);
     let cg = bg * (aoG + ridgeLift * 0.88);
@@ -1351,9 +1429,22 @@ export function computeAnatomicalSkinColors(
       cb *= 1.0 - sD * 0.62;
     }
 
+    if (oralShade > 0.001) {
+      const stOral = subTags && i < subTags.length ? subTags[i] : 0;
+      const rDark = stOral === 24 ? 0.84 : 0.74;
+      const gbDark = stOral === 24 ? 0.92 : 0.88;
+      cr *= 1.0 - oralShade * rDark;
+      cg *= 1.0 - oralShade * gbDark;
+      cb *= 1.0 - oralShade * gbDark;
+    }
+
     out[o] = clamp(cr, 0, 1);
     out[o + 1] = clamp(cg, 0, 1);
     out[o + 2] = clamp(cb, 0, 1);
+  }
+
+  if (opts.nostrilShade && opts.nostrilShade > 0.01) {
+    applyNostrilShadeVertexColors(mesh, out, landmarks, opts.nostrilShade, opts.subTags, ff);
   }
 
   return out;
@@ -1477,11 +1568,27 @@ normal = normalize(normal + sDeltaView * uSkinNormalStrength);
 float microAo = mix(1.0, skinSample.b, 0.18 + uSkinDiffuseStrength * 0.55);
 diffuseColor.rgb *= microAo;
 
+// Suppress artificial SSS glow & specular clearcoat deep inside the oral mouthbag cavity
+float vOralLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+float vOralPos = (1.0 - smoothstep(0.024, 0.036, abs(vSkinObjPos.x))) * smoothstep(0.860, 0.880, yNorm) * (1.0 - smoothstep(0.916, 0.934, yNorm)) * (1.0 - smoothstep(0.058, 0.078, vSkinObjPos.z));
+float oralCavMask = (1.0 - smoothstep(0.022, 0.068, vOralLuma)) * vOralPos;
+
 // Epidermal Subsurface Scattering (SSS) & profile-aware grazing blood-flow rim
 vec3 vSkinViewDir = normalize( - vViewPosition );
 float vSkinNdotV = max( 0.0, dot( normal, vSkinViewDir ) );
-float vSkinSssFringe = pow( 1.0 - vSkinNdotV, 3.2 );
+float vSkinSssFringe = pow( 1.0 - vSkinNdotV, 3.2 ) * ( 1.0 - oralCavMask );
 diffuseColor.rgb += uSkinSssTone * vSkinSssFringe * ( 1.0 - metalnessFactor );`
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+material.roughness = mix( material.roughness, 0.96, oralCavMask );
+#ifdef USE_CLEARCOAT
+material.clearcoat *= ( 1.0 - oralCavMask * 0.95 );
+#endif
+#ifdef USE_SHEEN
+material.sheenColor *= ( 1.0 - oralCavMask * 0.95 );
+#endif`
       );
   };
 }

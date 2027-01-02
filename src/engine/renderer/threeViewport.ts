@@ -8,6 +8,7 @@ import {
   computeVertexCurvature,
 } from '../procedural/sculptFields';
 import {
+  BONE_INDEX_BY_ID,
   computeHumanoidSkinWeights,
   SkinningData,
 } from '../procedural/skinning';
@@ -17,6 +18,26 @@ import {
   CoreRpgAnimationName,
 } from '../procedural/animations';
 import { AssembledWardrobeBundle } from '../procedural/wardrobe/clothingGenerator';
+import { HairPhysicsController } from '../procedural/wardrobe/hairPhysics';
+import {
+  buildEyeAndLashAssembly,
+  EyeLashAssembly,
+  HeadFrameMetrics,
+} from '../procedural/quadAnatomy/faceLab';
+import {
+  buildProceduralMouthAssembly,
+  MouthAssembly,
+} from '../procedural/quadAnatomy/mouthAssembly';
+import {
+  BodyPhysicsParams,
+  EarParams,
+  FaceLabParams,
+  HairPhysicsParams,
+} from '../procedural/quadAnatomy/params';
+import {
+  SoftBodySpringController,
+  SoftBodyWeightContext,
+} from '../procedural/softBodyPhysics';
 import {
   AnatomicalSkinColorOptions,
   DEFAULT_SKIN_PBR_PARAMS,
@@ -24,9 +45,12 @@ import {
   SKIN_MATERIAL_DEFAULTS,
   SKIN_PROFILES,
   SkinPbrParams,
+  applySkinLuminosity,
   applyTriplanarSkinShader,
   computeAnatomicalSkinColors,
   createProceduralSkinTextures,
+  hexToRgb,
+  srgbByteToLinear,
 } from './skinLayer';
 
 export type ThreeProjectionMode = 'perspective' | 'orthographic';
@@ -45,7 +69,15 @@ export interface ThreeViewportMeshPayload {
   mesh: MeshData;
   quadWirePositions?: Float32Array;
   landmarks?: AnatomicalLandmark[];
+  subTags?: ArrayLike<number>;
+  earParams?: EarParams;
+  faceFrame?: HeadFrameMetrics;
   wardrobe?: AssembledWardrobeBundle;
+  faceLab?: FaceLabParams;
+  hairPhysics?: HairPhysicsParams;
+  bodyPhysics?: BodyPhysicsParams;
+  softBodyContext?: SoftBodyWeightContext;
+  skinHex?: string;
   label?: string;
 }
 
@@ -103,10 +135,13 @@ function buildVertexColorBuffer(
   const out = new Float32Array(vCount * 3);
 
   if (mode === 'clay') {
+    const st = skinColorOptions?.subTags;
     for (let i = 0; i < vCount; i++) {
-      out[i * 3] = 0.72;
-      out[i * 3 + 1] = 0.67;
-      out[i * 3 + 2] = 0.61;
+      const isOral = st && i < st.length && st[i] === 24;
+      const shade = isOral ? 0.24 : 1.0;
+      out[i * 3] = 0.72 * shade;
+      out[i * 3 + 1] = 0.67 * shade;
+      out[i * 3 + 2] = 0.61 * shade;
     }
     return out;
   }
@@ -401,13 +436,35 @@ export class ThreeProceduralViewport {
     skeleton: THREE.Skeleton;
     mixer: THREE.AnimationMixer;
     clips: THREE.AnimationClip[];
+    headBone?: THREE.Bone;
+    eyeAssembly?: EyeLashAssembly;
+    mouthAssembly?: MouthAssembly;
+    hairPhysics?: HairPhysicsController;
+    softBodyPhysics?: SoftBodySpringController;
   } | null = null;
   private secondaryRig: {
     skinned: THREE.SkinnedMesh;
     skeleton: THREE.Skeleton;
     mixer: THREE.AnimationMixer;
     clips: THREE.AnimationClip[];
+    headBone?: THREE.Bone;
+    eyeAssembly?: EyeLashAssembly;
+    mouthAssembly?: MouthAssembly;
+    hairPhysics?: HairPhysicsController;
+    softBodyPhysics?: SoftBodySpringController;
   } | null = null;
+  private activeFaceLab: FaceLabParams | null = null;
+  private activeHairPhysics: HairPhysicsParams | null = null;
+  private activeBodyPhysics: BodyPhysicsParams | null = null;
+  private blinkPhase = 0;
+  private nextBlinkAt = 3.2;
+  private talkPhase = 0;
+  private readonly tmpHeadPos = new THREE.Vector3();
+  private readonly tmpHeadQuat = new THREE.Quaternion();
+  private readonly prefersReducedMotion =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
   private animClipName: CoreRpgAnimationName = 'Rest (A-Pose)';
   private animPlaying = false;
   private animSpeed = 1.0;
@@ -632,10 +689,15 @@ export class ThreeProceduralViewport {
       skeleton: THREE.Skeleton;
       mixer: THREE.AnimationMixer;
       clips: THREE.AnimationClip[];
+      headBone?: THREE.Bone;
+      eyeAssembly?: EyeLashAssembly;
+      mouthAssembly?: MouthAssembly;
+      hairPhysics?: HairPhysicsController;
     } | null;
   } {
     const group = new THREE.Group();
-    const { mesh, quadWirePositions, landmarks, wardrobe } = payload;
+    const { mesh, quadWirePositions, landmarks, subTags, earParams, faceFrame, wardrobe, faceLab } =
+      payload;
     const renderBodyMesh = wardrobe?.maskedBodyMesh ?? mesh;
 
     const geo = new THREE.BufferGeometry();
@@ -655,8 +717,12 @@ export class ThreeProceduralViewport {
             profileId: this.skinParams.skinProfile,
             colorHex: this.skinParams.colorHex,
             luminosity: this.skinParams.luminosity,
+            nostrilShade: faceLab?.nostrilShade,
+            mouthOpen: faceLab?.mouthOpen,
+            subTags,
+            faceFrame,
           }
-        : undefined
+        : { subTags }
     );
     geo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
 
@@ -695,18 +761,33 @@ export class ThreeProceduralViewport {
       skeleton: THREE.Skeleton;
       mixer: THREE.AnimationMixer;
       clips: THREE.AnimationClip[];
+      headBone?: THREE.Bone;
+      eyeAssembly?: EyeLashAssembly;
+      mouthAssembly?: MouthAssembly;
+      hairPhysics?: HairPhysicsController;
+      softBodyPhysics?: SoftBodySpringController;
     } | null = null;
 
-    if (landmarks && landmarks.length === 24) {
+    if (landmarks && landmarks.length >= 24) {
+      const softBodyCtx = payload.softBodyContext
+        ? { ...payload.softBodyContext, subTags: payload.softBodyContext.subTags ?? subTags }
+        : subTags
+        ? { sexBlend: 1, chestVolume: 0.56, chestProjection: 0.58, gluteVolume: 0.6, thighVolume: 0.54, subTags }
+        : undefined;
       let skinData = wardrobe?.bodySkinning ?? this.skinWeightCache.get(renderBodyMesh.positions);
       if (!skinData) {
-        skinData = computeHumanoidSkinWeights(renderBodyMesh, landmarks);
+        skinData = computeHumanoidSkinWeights(renderBodyMesh, landmarks, softBodyCtx);
         this.skinWeightCache.set(renderBodyMesh.positions, skinData);
       }
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinData.skinIndices, 4));
       geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinData.skinWeights, 4));
 
-      const built = buildThreeSkeletonFromLandmarks(landmarks);
+      const built = buildThreeSkeletonFromLandmarks(landmarks, mesh, softBodyCtx);
+      const softBodyPhysics = new SoftBodySpringController(
+        built.skeleton,
+        built.nodeById,
+        landmarks
+      );
       const skinned = new THREE.SkinnedMesh(geo, mat);
       skinned.castShadow = !this.isSoftwareGl;
       skinned.receiveShadow = !this.isSoftwareGl;
@@ -716,10 +797,91 @@ export class ThreeProceduralViewport {
       skinned.bind(built.skeleton);
       group.add(skinned);
 
+      const headBone = built.bones[BONE_INDEX_BY_ID.head];
+      let eyeAssembly: EyeLashAssembly | undefined;
+      let mouthAssembly: MouthAssembly | undefined;
+      if (faceLab && headBone) {
+        built.rootBone.updateMatrixWorld(true);
+        const headWorld = headBone.getWorldPosition(new THREE.Vector3());
+        eyeAssembly = buildEyeAndLashAssembly({
+          mesh,
+          landmarks,
+          subTags,
+          faceLab,
+          earParams,
+          skinHex: payload.skinHex ?? this.skinParams.colorHex,
+          clippingPlanes: activeClip,
+          isClay,
+        });
+        if (eyeAssembly.earMaterial) {
+          const earMat = eyeAssembly.earMaterial;
+          if (isSkin) {
+            const activeHex = payload.skinHex ?? this.skinParams.colorHex;
+            const [sr, sg, sb] = applySkinLuminosity(
+              hexToRgb(activeHex),
+              this.skinParams.luminosity
+            );
+            earMat.color.setRGB(
+              srgbByteToLinear(sr),
+              srgbByteToLinear(sg),
+              srgbByteToLinear(sb)
+            );
+            earMat.roughness = 0.64;
+            earMat.metalness = SKIN_MATERIAL_DEFAULTS.metalness;
+            earMat.sheen = SKIN_MATERIAL_DEFAULTS.sheen;
+            earMat.sheenRoughness = SKIN_MATERIAL_DEFAULTS.sheenRoughness;
+            earMat.sheenColor.setHex(skinProfile.rimHex);
+            earMat.clearcoat = skinProfile.clearcoat * 0.55;
+            earMat.clearcoatRoughness = 0.38;
+            const charH = renderBodyMesh.bounds?.max[1] ?? 1.72;
+            applyTriplanarSkinShader(earMat, this.skinTextures, { characterHeight: charH });
+          } else if (isClay) {
+            earMat.color.setRGB(0.72, 0.67, 0.61);
+            earMat.roughness = 0.62;
+            earMat.metalness = 0.02;
+            earMat.sheen = 0;
+            earMat.clearcoat = 0;
+          } else if (isSmooth) {
+            earMat.color.setRGB(0.80, 0.78, 0.75);
+            earMat.roughness = 0.36;
+            earMat.metalness = 0.08;
+            earMat.sheen = 0;
+            earMat.clearcoat = 0.24;
+          } else {
+            earMat.color.setRGB(0.72, 0.67, 0.61);
+            earMat.roughness = 0.72;
+            earMat.metalness = 0.02;
+            earMat.sheen = 0;
+            earMat.clearcoat = 0;
+          }
+          earMat.needsUpdate = true;
+        }
+        // Convert world-rest coordinates into head-bone local coordinates
+        eyeAssembly.group.position.set(-headWorld.x, -headWorld.y, -headWorld.z);
+        headBone.add(eyeAssembly.group);
+
+        mouthAssembly = buildProceduralMouthAssembly({
+          mesh,
+          landmarks,
+          subTags,
+          faceLab,
+          clippingPlanes: activeClip,
+          isClay,
+        });
+        mouthAssembly.group.position.set(-headWorld.x, -headWorld.y, -headWorld.z);
+        headBone.add(mouthAssembly.group);
+      }
+
       // Attach equipped modular hair & conformal clothing SkinnedMeshes bound to the same skeleton
+      let hairPhysics: HairPhysicsController | undefined;
       for (const piece of wardrobe?.pieces ?? []) {
         const pGeo = new THREE.BufferGeometry();
-        pGeo.setAttribute('position', new THREE.BufferAttribute(piece.mesh.positions, 3));
+        const posBuf =
+          piece.slot === 'hair'
+            ? new Float32Array(piece.mesh.positions)
+            : piece.mesh.positions;
+        const posAttr = new THREE.BufferAttribute(posBuf, 3);
+        pGeo.setAttribute('position', posAttr);
         pGeo.setAttribute('normal', new THREE.BufferAttribute(piece.mesh.normals, 3));
         pGeo.setAttribute('uv', new THREE.BufferAttribute(piece.mesh.uvs, 2));
         if (piece.mesh.colors) {
@@ -732,17 +894,17 @@ export class ThreeProceduralViewport {
         const pMat = new THREE.MeshPhysicalMaterial({
           color: isClay ? 0xb8ab9c : 0xffffff,
           vertexColors: !isClay && Boolean(piece.mesh.colors),
-          roughness: isClay ? 0.65 : piece.roughness,
+          roughness: isClay ? 0.65 : piece.slot === 'hair' ? Math.max(0.70, piece.roughness) : piece.roughness,
           metalness: isClay ? 0.02 : piece.metalness,
-          clearcoat: isClay ? 0.0 : (piece.clearcoat ?? 0),
+          clearcoat: isClay ? 0.0 : piece.slot === 'hair' ? 0.0 : (piece.clearcoat ?? 0),
           clearcoatRoughness: 0.32,
-          sheen: isClay ? 0.0 : (piece.sheen ?? 0),
-          sheenRoughness: piece.slot === 'hair' ? 0.56 : 0.72,
+          sheen: isClay ? 0.0 : piece.slot === 'hair' ? 0.14 : (piece.sheen ?? 0),
+          sheenRoughness: piece.slot === 'hair' ? 0.88 : 0.72,
           sheenColor: new THREE.Color(
             !isClay && piece.sheenColorHex ? piece.sheenColorHex : '#d4b68c'
           ),
-          anisotropy: isClay ? 0.0 : (piece.anisotropy ?? 0),
-          specularIntensity: piece.slot === 'hair' && !isClay ? 0.72 : 1.0,
+          anisotropy: isClay ? 0.0 : piece.slot === 'hair' ? Math.min(0.18, piece.anisotropy ?? 0) : (piece.anisotropy ?? 0),
+          specularIntensity: piece.slot === 'hair' && !isClay ? 0.28 : 1.0,
           clippingPlanes: activeClip,
           clipShadows: true,
           side: THREE.DoubleSide,
@@ -755,11 +917,25 @@ export class ThreeProceduralViewport {
         pMesh.frustumCulled = false;
         pMesh.bind(built.skeleton);
         group.add(pMesh);
+
+        if (piece.slot === 'hair') {
+          hairPhysics = new HairPhysicsController(piece, posAttr, landmarks);
+        }
       }
 
       const clips = buildCoreHumanoidAnimationClips(landmarks);
       const mixer = new THREE.AnimationMixer(skinned);
-      rig = { skinned, skeleton: built.skeleton, mixer, clips };
+      rig = {
+        skinned,
+        skeleton: built.skeleton,
+        mixer,
+        clips,
+        headBone,
+        eyeAssembly,
+        mouthAssembly,
+        hairPhysics,
+        softBodyPhysics,
+      };
 
       if (this.currentOptions.showWireframe) {
         const isAnimated =
@@ -879,12 +1055,14 @@ export class ThreeProceduralViewport {
       skeleton: THREE.Skeleton;
       mixer: THREE.AnimationMixer;
       clips: THREE.AnimationClip[];
+      softBodyPhysics?: SoftBodySpringController;
     } | null
   ): void {
     if (!rig) return;
     rig.mixer.stopAllAction();
     rig.skeleton.pose();
     if (this.currentOptions.sliceEnabled || this.animClipName === 'Rest (A-Pose)') {
+      rig.softBodyPhysics?.reset();
       return;
     }
     const clip = rig.clips.find((c) => c.name === this.animClipName);
@@ -894,6 +1072,8 @@ export class ThreeProceduralViewport {
     action.setLoop(THREE.LoopRepeat, Infinity);
     action.play();
     rig.mixer.update(0.0001);
+    rig.softBodyPhysics?.reset();
+    rig.softBodyPhysics?.notifyClipChange(this.animClipName);
   }
 
   private rebuildMeshesAndSlice(): number | null {
@@ -959,14 +1139,144 @@ export class ThreeProceduralViewport {
   ): void {
     this.currentPrimary = primary;
     this.currentSecondary = secondary;
+    this.activeFaceLab = primary.faceLab ?? null;
+    this.activeHairPhysics = primary.hairPhysics ?? null;
+    this.activeBodyPhysics = primary.bodyPhysics ?? null;
     const sliceCircCm = this.rebuildMeshesAndSlice();
     this.lastSliceCircCm = sliceCircCm;
+    if (this.activeFaceLab) {
+      this.applyFaceLabToRig(this.primaryRig, this.activeFaceLab, this.activeFaceLab.blinkPreview);
+      this.applyFaceLabToRig(this.secondaryRig, this.activeFaceLab, this.activeFaceLab.blinkPreview);
+    }
     this.onStats?.({
       isSoftwareGl: this.isSoftwareGl,
       renderMs: 0,
       sliceCircumferenceCm: sliceCircCm,
       referenceLoaded: this.referenceLoaded,
     });
+    this.requestRender();
+  }
+
+  private applyFaceLabToRig(
+    rig: {
+      eyeAssembly?: EyeLashAssembly;
+      mouthAssembly?: MouthAssembly;
+      skeleton?: THREE.Skeleton;
+    } | null,
+    faceLab: FaceLabParams,
+    blinkValue: number,
+    mouthOpenValue: number = faceLab.mouthOpen,
+    preserveAnimatedMouth = false
+  ): void {
+    const asm = rig?.eyeAssembly;
+    if (asm) {
+      const isClay = this.currentOptions.colorMode === 'clay';
+      const irisHex = isClay ? '#7d756b' : faceLab.eyeColorHex;
+      asm.browMaterial.color.set(isClay ? '#4d463e' : faceLab.browColorHex);
+      for (const m of asm.eyeMaterials) {
+        m.uniforms.uIrisColor.value.set(irisHex);
+        m.uniforms.uBlink.value = blinkValue;
+        m.uniforms.uGaze.value.set(faceLab.gazeX, faceLab.gazeY);
+      }
+      // Tangential spherical lash sweep along eye globe curvature during blink
+      const rotX = blinkValue * 0.58;
+      asm.leftUpperLash.rotation.x = rotX;
+      asm.rightUpperLash.rotation.x = rotX;
+      asm.leftUpperLash.position.y = asm.upperLashBaseY;
+      asm.rightUpperLash.position.y = asm.upperLashBaseY;
+      asm.leftUpperLid.visible = false;
+      asm.rightUpperLid.visible = false;
+    }
+
+    const mouthAsm = rig?.mouthAssembly;
+    const skeleton = rig?.skeleton;
+
+    if (preserveAnimatedMouth && skeleton) {
+      // Let active Talk AnimationClip drive lip_upper/lip_lower directly; sync dental arch pivot 1:1
+      let animatedJawRot = 0;
+      for (const bone of skeleton.bones) {
+        if (bone.name === 'lip_lower') {
+          animatedJawRot = bone.rotation.x;
+          break;
+        }
+      }
+      if (mouthAsm) {
+        mouthAsm.jawPivot.rotation.x = animatedJawRot;
+        mouthAsm.tongueMesh.rotation.x = -animatedJawRot * 0.16;
+      }
+      return;
+    }
+
+    const jawRotRad = mouthOpenValue * 0.36;
+    const upperRotRad = -mouthOpenValue * 0.16;
+
+    if (mouthAsm) {
+      // Synchronized TMJ mandible rotation: lower teeth, gums & tongue track lip_lower 1:1
+      mouthAsm.jawPivot.rotation.x = jawRotRad;
+      mouthAsm.tongueMesh.rotation.x = -jawRotRad * 0.16;
+    }
+
+    if (skeleton) {
+      for (const bone of skeleton.bones) {
+        if (bone.name === 'lip_upper') {
+          bone.rotation.x = upperRotRad;
+        } else if (bone.name === 'lip_lower') {
+          bone.rotation.x = jawRotRad;
+        }
+      }
+    }
+  }
+
+  /** Live runtime update for eye color, blink preview, auto-blink, gaze & mouth opening without rebuilding geometry. */
+  updateFaceLabRuntime(faceLab: FaceLabParams): void {
+    this.activeFaceLab = faceLab;
+    if (this.currentPrimary) this.currentPrimary.faceLab = faceLab;
+    const preserveAnimatedMouth =
+      this.animClipName === 'Talk' &&
+      !this.currentOptions.sliceEnabled &&
+      !faceLab.autoTalk &&
+      faceLab.mouthOpen <= 0.005;
+    this.applyFaceLabToRig(
+      this.primaryRig,
+      faceLab,
+      faceLab.blinkPreview,
+      faceLab.mouthOpen,
+      preserveAnimatedMouth
+    );
+    this.applyFaceLabToRig(
+      this.secondaryRig,
+      faceLab,
+      faceLab.blinkPreview,
+      faceLab.mouthOpen,
+      preserveAnimatedMouth
+    );
+    this.lastTickTime = performance.now();
+    this.requestRender();
+  }
+
+  /** Live runtime update for hair spring physics without rebuilding geometry. */
+  updateHairPhysics(hairPhysics: HairPhysicsParams): void {
+    this.activeHairPhysics = hairPhysics;
+    if (this.currentPrimary) this.currentPrimary.hairPhysics = hairPhysics;
+    if (!hairPhysics.enabled) {
+      this.primaryRig?.hairPhysics?.reset();
+      this.secondaryRig?.hairPhysics?.reset();
+    }
+    this.lastTickTime = performance.now();
+    this.requestRender();
+  }
+
+  /** Live runtime update for breast, glute & upper-thigh soft-body physics without rebuilding geometry. */
+  updateBodyPhysics(bodyPhysics: BodyPhysicsParams): void {
+    const wasEnabled = this.activeBodyPhysics?.enabled ?? false;
+    this.activeBodyPhysics = bodyPhysics;
+    if (this.currentPrimary) this.currentPrimary.bodyPhysics = bodyPhysics;
+    if (this.currentSecondary) this.currentSecondary.bodyPhysics = bodyPhysics;
+    if (!bodyPhysics.enabled || !wasEnabled) {
+      this.primaryRig?.softBodyPhysics?.reset();
+      this.secondaryRig?.softBodyPhysics?.reset();
+    }
+    this.lastTickTime = performance.now();
     this.requestRender();
   }
 
@@ -1097,7 +1407,8 @@ export class ThreeProceduralViewport {
     clipName: CoreRpgAnimationName,
     options?: { playing?: boolean; speed?: number }
   ): void {
-    const prevRestState = this.animClipName === 'Rest (A-Pose)';
+    const prevClipName = this.animClipName;
+    const prevRestState = prevClipName === 'Rest (A-Pose)';
     const nextRestState = clipName === 'Rest (A-Pose)';
     this.animClipName = clipName;
     if (options?.speed !== undefined) {
@@ -1110,7 +1421,7 @@ export class ThreeProceduralViewport {
     // If wireframe is visible, rebuild when toggling between Rest quad wireframe and deforming skinned wireframe
     if (this.currentOptions.showWireframe && prevRestState !== nextRestState) {
       this.rebuildMeshesAndSlice();
-    } else {
+    } else if (clipName !== prevClipName) {
       this.applyAnimationToRig(this.primaryRig);
       this.applyAnimationToRig(this.secondaryRig);
     }
@@ -1278,6 +1589,127 @@ export class ThreeProceduralViewport {
         this.primaryRig?.mixer.update(animDt);
         this.secondaryRig?.mixer.update(animDt);
         keepRunning = true;
+      }
+
+      // Soft-body secondary physics (breasts, glutes, upper thighs) stepped right after pose evaluation
+      if (
+        this.animPlaying &&
+        this.activeBodyPhysics?.enabled &&
+        this.animClipName !== 'Rest (A-Pose)' &&
+        !this.currentOptions.sliceEnabled &&
+        !this.prefersReducedMotion &&
+        !this.isSoftwareGl
+      ) {
+        const stepDt = dt * this.animSpeed;
+        if (this.primaryRig?.softBodyPhysics?.jointCount) {
+          this.primaryRig.softBodyPhysics.step(stepDt, this.activeBodyPhysics);
+          keepRunning = true;
+        }
+        if (this.secondaryRig?.softBodyPhysics?.jointCount) {
+          this.secondaryRig.softBodyPhysics.step(stepDt, this.activeBodyPhysics);
+          keepRunning = true;
+        }
+      }
+
+      // Autonomous gentle eye blink & speech talking cycle
+      if (
+        this.activeFaceLab &&
+        (this.primaryRig?.eyeAssembly ||
+          this.secondaryRig?.eyeAssembly ||
+          this.primaryRig?.mouthAssembly ||
+          this.secondaryRig?.mouthAssembly)
+      ) {
+        const manualBlink = this.activeFaceLab.blinkPreview;
+        let blinkVal = manualBlink;
+        if (
+          manualBlink <= 0.005 &&
+          this.activeFaceLab.autoBlink &&
+          !this.prefersReducedMotion &&
+          !this.isSoftwareGl
+        ) {
+          this.blinkPhase += dt;
+          if (this.blinkPhase >= this.nextBlinkAt) {
+            const elapsed = this.blinkPhase - this.nextBlinkAt;
+            const dur = 0.22;
+            if (elapsed <= dur) {
+              const t = elapsed / dur;
+              blinkVal = Math.sin(t * Math.PI);
+            } else {
+              this.blinkPhase = 0;
+              this.nextBlinkAt = 3.2 + ((now * 0.001) % 2.4);
+            }
+          }
+          keepRunning = true;
+        }
+
+        // Autonomous talking cycle or manual mouth opening
+        let mouthOpenVal = this.activeFaceLab.mouthOpen;
+        if (
+          this.activeFaceLab.autoTalk &&
+          !this.prefersReducedMotion &&
+          !this.isSoftwareGl
+        ) {
+          this.talkPhase += dt;
+          const cadenceSpeed =
+            this.activeFaceLab.talkCadence === 'fast'
+              ? 1.4
+              : this.activeFaceLab.talkCadence === 'slow'
+              ? 0.72
+              : 1.0;
+          // Organic speech phoneme modulation: combinations of fundamental syllable waves (~2.8 Hz and ~4.4 Hz)
+          // with natural breath pauses every 2.4 - 3.8 seconds
+          const tTalk = this.talkPhase * cadenceSpeed;
+          const syllableA = Math.sin(tTalk * 18.0) * 0.5 + 0.5; // ~2.8 Hz
+          const syllableB = Math.sin(tTalk * 28.0 + 1.2) * 0.5 + 0.5; // ~4.4 Hz
+          const phraseBreath = Math.sin(tTalk * 2.2); // ~0.35 Hz phrase envelope
+          const isSpeaking = phraseBreath > -0.25;
+          const speechIntensity = isSpeaking
+            ? Math.pow(Math.max(0, phraseBreath + 0.25) / 1.25, 0.75)
+            : 0;
+          const speechOsc = (syllableA * 0.65 + syllableB * 0.35) * speechIntensity;
+          mouthOpenVal = Math.max(this.activeFaceLab.mouthOpen, speechOsc * 0.85);
+          keepRunning = true;
+        }
+
+        const preserveAnimatedMouth =
+          this.animClipName === 'Talk' &&
+          !this.currentOptions.sliceEnabled &&
+          mouthOpenVal <= 0.005;
+
+        this.applyFaceLabToRig(
+          this.primaryRig,
+          this.activeFaceLab,
+          blinkVal,
+          mouthOpenVal,
+          preserveAnimatedMouth
+        );
+        this.applyFaceLabToRig(
+          this.secondaryRig,
+          this.activeFaceLab,
+          blinkVal,
+          mouthOpenVal,
+          preserveAnimatedMouth
+        );
+      }
+
+      // Damped spring secondary motion for sculpted solid hair strands
+      if (
+        this.activeHairPhysics?.enabled &&
+        !this.currentOptions.sliceEnabled &&
+        !this.prefersReducedMotion &&
+        !this.isSoftwareGl
+      ) {
+        const stepHair = (rig: typeof this.primaryRig) => {
+          if (!rig?.hairPhysics || !rig.headBone || !rig.hairPhysics.hasActiveMotion) return;
+          rig.headBone.getWorldPosition(this.tmpHeadPos);
+          rig.headBone.getWorldQuaternion(this.tmpHeadQuat);
+          rig.hairPhysics.step(dt, this.tmpHeadPos, this.tmpHeadQuat, this.activeHairPhysics!);
+        };
+        stepHair(this.primaryRig);
+        stepHair(this.secondaryRig);
+        if (this.primaryRig?.hairPhysics?.hasActiveMotion || this.secondaryRig?.hairPhysics?.hasActiveMotion) {
+          keepRunning = true;
+        }
       }
 
       this.controls.update();

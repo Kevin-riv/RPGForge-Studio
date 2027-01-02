@@ -41,7 +41,17 @@ import {
   QUAD_LOD_PROFILES,
 } from '../../engine/procedural/presets';
 import {
+  BROW_STYLE_OPTIONS,
+  BrowStyleId,
   createDefaultQuadAnatomyControls,
+  EAR_STYLE_OPTIONS,
+  EarStyleId,
+  EYE_SHAPE_PRESETS,
+  EyePresetId,
+  LASH_BRANCH_OPTIONS,
+  LASH_PRESET_OPTIONS,
+  LashBranchPresetId,
+  LashPresetId,
   QuadAnatomyControls,
 } from '../../engine/procedural/quadAnatomy/params';
 import {
@@ -79,12 +89,18 @@ import {
   exportCharacterToGlb,
 } from '../../engine/exporter/glbExporter';
 import {
+  BODY_PHYSICS_MOTION_PRESETS,
+  matchBodyPhysicsMotionPreset,
+  resolveSoftBodyContextFromControls,
+} from '../../engine/procedural/softBodyPhysics';
+import {
   downloadBlobFile,
   downloadTextFile,
   export8DirSpriteSheet,
 } from '../../engine/exporter/spriteSheetExporter';
 import {
-  PROCEDURAL_HAIR_STYLES,
+  getHairStylesForGroup,
+  HairStyleGroup,
   ProceduralHairStyleId,
 } from '../../engine/procedural/wardrobe/hairGenerator';
 import {
@@ -283,6 +299,12 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
   const [wardrobeConfig, setWardrobeConfig] = useState<ProceduralWardrobeConfig>(
     DEFAULT_WARDROBE_CONFIG
   );
+  const [hairFilter, setHairFilter] = useState<HairStyleGroup | 'all'>(() =>
+    params.sex === 'male' ? 'male' : 'female'
+  );
+  useEffect(() => {
+    setHairFilter(params.sex === 'male' ? 'male' : 'female');
+  }, [params.sex]);
   const [exportingGlb, setExportingGlb] = useState<boolean>(false);
   const [exportingSprites, setExportingSprites] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -306,15 +328,74 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
   const swContainerRef = useRef<HTMLDivElement | null>(null);
   const refInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Split geometry-affecting Face Lab parameters from 60fps runtime parameters (blink/gaze/iris/hair physics)
+  const quadControlsGeom = useMemo(
+    () => ({
+      ...quadControls,
+      faceLab: {
+        ...quadControls.faceLab,
+        // Runtime-only fields kept constant in geometry memo so blinking/gaze/iris/mouth never rebuild mesh
+        eyeColorHex: '#5b6f86',
+        blinkPreview: 0,
+        autoBlink: false,
+        gazeX: 0,
+        gazeY: 0,
+        mouthOpen: 0,
+      },
+      hairPhysics: {
+        enabled: false,
+        stiffness: 0.55,
+        damping: 0.65,
+        gravity: 0.35,
+      },
+      bodyPhysics: {
+        enabled: true,
+        intensity: 0.85,
+        stiffness: 0.45,
+        damping: 0.36,
+        bustScale: 1.0,
+        gluteScale: 1.0,
+        thighScale: 1.0,
+      },
+    }),
+    [
+      quadControls.chest,
+      quadControls.craniofacial,
+      quadControls.nose,
+      quadControls.ear,
+      quadControls.handFoot,
+      quadControls.v21Sculpt,
+      quadControls.gluteVolume,
+      quadControls.waistTaper,
+      quadControls.thighVolume,
+      quadControls.armAbductionDeg,
+      quadControls.faceLab.eyePresetA,
+      quadControls.faceLab.eyePresetB,
+      quadControls.faceLab.eyeBlend,
+      quadControls.faceLab.chinRound,
+      quadControls.faceLab.nostrilShade,
+      quadControls.faceLab.smoothNormalBlend,
+      quadControls.faceLab.lashPreset,
+      quadControls.faceLab.branchPreset,
+      quadControls.faceLab.lowerLashWidth,
+      quadControls.faceLab.browStyle,
+      quadControls.faceLab.browHeight,
+      quadControls.faceLab.browThickness,
+      quadControls.faceLab.browArch,
+      quadControls.faceLab.separateEars,
+      quadControls.faceLab.earStyle,
+    ]
+  );
+
   const generation = useMemo(() => {
     return router.generate('procedural-mesh', definition, {
       engineVersion,
       lodProfile: engineVersion === 'm02.5' && quadLod === 'sculpting-preview' ? 'hero-high' : quadLod,
       detailScale: params.detailScale,
       bodyOverrides: params,
-      quadControls,
+      quadControls: quadControlsGeom,
     });
-  }, [router, definition, engineVersion, quadLod, params, quadControls]);
+  }, [router, definition, engineVersion, quadLod, params, quadControlsGeom]);
 
   const secondaryGeneration = useMemo(() => {
     if (comparisonMode === 'single') return null;
@@ -341,15 +422,50 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
   const activePresetDefaults = BODY_PRESETS[params.presetId].params;
   const quadInfo = isQuadResult(generation) ? generation : null;
 
+  const softBodyContext = useMemo(
+    () =>
+      resolveSoftBodyContextFromControls({
+        sex: params.sex,
+        chestVolume: quadControls.chest.volume,
+        chestProjection: quadControls.chest.projection,
+        gluteVolume: quadControls.gluteVolume,
+        thighVolume: quadControls.thighVolume,
+        subTags: quadInfo?.quadMesh.subTags,
+      }),
+    [
+      params.sex,
+      quadControls.chest.volume,
+      quadControls.chest.projection,
+      quadControls.gluteVolume,
+      quadControls.thighVolume,
+      quadInfo,
+    ]
+  );
+
+  const secondarySoftBodyContext = useMemo(() => {
+    if (!secondaryGeneration) return undefined;
+    const oppSex: 'male' | 'female' = params.sex === 'male' ? 'female' : 'male';
+    const oppCtrl = createDefaultQuadAnatomyControls(oppSex);
+    return resolveSoftBodyContextFromControls({
+      sex: oppSex,
+      chestVolume: oppCtrl.chest.volume,
+      chestProjection: oppCtrl.chest.projection,
+      gluteVolume: oppCtrl.gluteVolume,
+      thighVolume: oppCtrl.thighVolume,
+      subTags: isQuadResult(secondaryGeneration) ? secondaryGeneration.quadMesh.subTags : undefined,
+    });
+  }, [secondaryGeneration, params.sex]);
+
   const wardrobeBundle = useMemo(
     () =>
       assembleCharacterWardrobe(
         generation.mesh,
         (generation.landmarks as AnatomicalLandmark[] | undefined) ?? [],
         wardrobeConfig,
-        quadInfo?.quadMesh.subTags
+        quadInfo?.quadMesh.subTags,
+        softBodyContext
       ),
-    [generation, quadInfo, wardrobeConfig]
+    [generation, quadInfo, wardrobeConfig, softBodyContext]
   );
 
   const secondaryWardrobeBundle = useMemo(() => {
@@ -358,9 +474,10 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
       secondaryGeneration.mesh,
       (secondaryGeneration.landmarks as AnatomicalLandmark[] | undefined) ?? [],
       wardrobeConfig,
-      isQuadResult(secondaryGeneration) ? secondaryGeneration.quadMesh.subTags : undefined
+      isQuadResult(secondaryGeneration) ? secondaryGeneration.quadMesh.subTags : undefined,
+      secondarySoftBodyContext
     );
-  }, [secondaryGeneration, wardrobeConfig]);
+  }, [secondaryGeneration, wardrobeConfig, secondarySoftBodyContext]);
 
   // Mount Three.js WebGL viewport once inside isolated ref container
   useEffect(() => {
@@ -407,7 +524,15 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
         mesh: generation.mesh,
         quadWirePositions: quadInfo?.quadWirePositions,
         landmarks: generation.landmarks as AnatomicalLandmark[] | undefined,
+        subTags: quadInfo?.quadMesh.subTags,
+        earParams: quadControls.ear,
+        faceFrame: quadInfo?.faceFrame,
         wardrobe: wardrobeBundle,
+        faceLab: quadControls.faceLab,
+        hairPhysics: quadControls.hairPhysics,
+        bodyPhysics: quadControls.bodyPhysics,
+        softBodyContext,
+        skinHex: skinParams.colorHex,
       },
       secondaryGeneration
         ? {
@@ -416,11 +541,67 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               ? secondaryGeneration.quadWirePositions
               : undefined,
             landmarks: secondaryGeneration.landmarks as AnatomicalLandmark[] | undefined,
+            subTags: isQuadResult(secondaryGeneration)
+              ? secondaryGeneration.quadMesh.subTags
+              : undefined,
+            earParams: quadControls.ear,
+            faceFrame: isQuadResult(secondaryGeneration)
+              ? secondaryGeneration.faceFrame
+              : undefined,
             wardrobe: secondaryWardrobeBundle,
+            faceLab: quadControls.faceLab,
+            hairPhysics: quadControls.hairPhysics,
+            bodyPhysics: quadControls.bodyPhysics,
+            softBodyContext: secondarySoftBodyContext,
+            skinHex: skinParams.colorHex,
           }
         : null
     );
-  }, [generation, secondaryGeneration, quadInfo, wardrobeBundle, secondaryWardrobeBundle, rendererBackend]);
+  }, [
+    generation,
+    secondaryGeneration,
+    quadInfo,
+    wardrobeBundle,
+    secondaryWardrobeBundle,
+    rendererBackend,
+    quadControls.faceLab.lashPreset,
+    quadControls.faceLab.branchPreset,
+    quadControls.faceLab.lowerLashWidth,
+    quadControls.faceLab.browStyle,
+    quadControls.faceLab.browHeight,
+    quadControls.faceLab.browThickness,
+    quadControls.faceLab.browArch,
+    quadControls.faceLab.separateEars,
+    quadControls.faceLab.earStyle,
+    quadControls.faceLab.nostrilShade,
+    quadControls.ear,
+    skinParams.colorHex,
+  ]);
+
+  // Live 60fps updates for iris color, brow pigment, blink preview, auto-blink, gaze & mouth talking
+  useEffect(() => {
+    threeRef.current?.updateFaceLabRuntime(quadControls.faceLab);
+  }, [
+    quadControls.faceLab.eyeColorHex,
+    quadControls.faceLab.browColorHex,
+    quadControls.faceLab.blinkPreview,
+    quadControls.faceLab.autoBlink,
+    quadControls.faceLab.gazeX,
+    quadControls.faceLab.gazeY,
+    quadControls.faceLab.mouthOpen,
+    quadControls.faceLab.autoTalk,
+    quadControls.faceLab.talkCadence,
+  ]);
+
+  // Live 60fps updates for solid hair damped spring physics
+  useEffect(() => {
+    threeRef.current?.updateHairPhysics(quadControls.hairPhysics);
+  }, [quadControls.hairPhysics]);
+
+  // Live 60fps updates for breast, glute & upper-thigh soft-body spring-bone physics
+  useEffect(() => {
+    threeRef.current?.updateBodyPhysics(quadControls.bodyPhysics);
+  }, [quadControls.bodyPhysics]);
 
   // Push shading, overlay, slice, comparison, and reference options
   useEffect(() => {
@@ -816,6 +997,12 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
         skinParams,
         includeAnimations: true,
         wardrobe: wardrobeBundle,
+        faceLab: quadControls.faceLab,
+        subTags: quadInfo?.quadMesh.subTags,
+        earParams: quadControls.ear,
+        faceFrame: quadInfo?.faceFrame,
+        bodyPhysics: quadControls.bodyPhysics,
+        softBodyContext,
       });
       downloadGlbBlob(res.blob, res.filename);
       const kb = Math.max(1, Math.round(res.byteLength / 1024));
@@ -990,6 +1177,50 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               >
                 {animSpeed.toFixed(1)}x
               </button>
+              <span aria-hidden="true" className="w-px h-4 bg-[#323840] mx-0.5" />
+              <div
+                className="flex items-center gap-0.5"
+                role="group"
+                aria-label="Soft-body physics motion level"
+              >
+                <span className="text-[11px] font-medium text-[#969BA1] pr-1">
+                  Physics
+                </span>
+                {(() => {
+                  const activePreset = matchBodyPhysicsMotionPreset(quadControls.bodyPhysics);
+                  return BODY_PHYSICS_MOTION_PRESETS.map((preset) => {
+                    const isActive =
+                      quadControls.bodyPhysics.enabled && activePreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        disabled={sliceEnabled}
+                        onClick={() =>
+                          setQuadControls((p) => ({
+                            ...p,
+                            bodyPhysics: {
+                              ...p.bodyPhysics,
+                              enabled: true,
+                              intensity: preset.intensity,
+                              stiffness: preset.stiffness,
+                              damping: preset.damping,
+                            },
+                          }))
+                        }
+                        className={`px-1.5 py-1 text-[10px] font-medium rounded transition-colors disabled:opacity-40 cursor-pointer ${
+                          isActive
+                            ? 'bg-[#B29670] text-[#0d0e11] font-semibold'
+                            : 'text-[#969BA1] hover:text-[#E0DED9] hover:bg-[#1d2126]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
             </div>
           )}
         </div>
@@ -1226,7 +1457,7 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               <span className="truncate">Procedural Anatomy</span>
             </h2>
             <p className="text-xs text-[#969BA1] mt-0.5 truncate">
-              24-bone rig · {quadInfo?.fingerCount ?? 0} fingers · {quadInfo?.toeCount ?? 0} toes
+              26-bone rig · {quadInfo?.fingerCount ?? 0} fingers · {quadInfo?.toeCount ?? 0} toes
             </p>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -1234,7 +1465,7 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               type="button"
               disabled={exportingGlb}
               onClick={handleExportGlb}
-              title="Export rigged 24-bone SkinnedMesh + hair + armor + 8 animations as .GLB for Godot 4"
+              title="Export rigged 26-bone SkinnedMesh + hair + armor + 9 animations as .GLB for Godot 4"
               className="px-2 py-1.5 text-xs font-semibold text-[#0d0e11] bg-[#B29670] hover:bg-[#D4B68C] rounded flex items-center gap-1 disabled:opacity-50 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1611,6 +1842,124 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
                 displayValue={`${quadControls.armAbductionDeg.toFixed(1)}°`}
                 onChange={(v) => setQuadControls((p) => ({ ...p, armAbductionDeg: v }))}
               />
+
+              <div className="space-y-2.5 pt-3 border-t border-[#26292D]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[#E0DED9]">
+                    Body Physics
+                  </span>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1] cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={quadControls.bodyPhysics.enabled}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          bodyPhysics: { ...p.bodyPhysics, enabled: e.target.checked },
+                        }))
+                      }
+                      className="accent-[#B29670]"
+                    />
+                    <span>Enabled</span>
+                  </label>
+                </div>
+                {(() => {
+                  const activePreset = matchBodyPhysicsMotionPreset(quadControls.bodyPhysics);
+                  return (
+                    <div
+                      className={`grid grid-cols-4 gap-0.5 rounded bg-[#141618] p-0.5 border border-[#26292D] ${
+                        quadControls.bodyPhysics.enabled ? '' : 'opacity-50'
+                      }`}
+                      role="group"
+                      aria-label="Body physics motion level"
+                    >
+                      {BODY_PHYSICS_MOTION_PRESETS.map((preset) => {
+                        const isActive =
+                          quadControls.bodyPhysics.enabled && activePreset === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() =>
+                              setQuadControls((p) => ({
+                                ...p,
+                                bodyPhysics: {
+                                  ...p.bodyPhysics,
+                                  enabled: true,
+                                  intensity: preset.intensity,
+                                  stiffness: preset.stiffness,
+                                  damping: preset.damping,
+                                },
+                              }))
+                            }
+                            className={`py-1 text-[10px] font-medium rounded-sm transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-[#B29670]/25 text-[#E8D5B8] border border-[#B29670]/50'
+                                : 'text-[#969BA1] hover:text-[#E0DED9] border border-transparent'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+                <div
+                  className={`space-y-2.5 transition-opacity ${
+                    quadControls.bodyPhysics.enabled ? '' : 'opacity-50'
+                  }`}
+                >
+                  <SliderRow
+                    id="body-physics-intensity"
+                    label="Intensity"
+                    value={quadControls.bodyPhysics.intensity}
+                    min={0}
+                    max={1.8}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.bodyPhysics.intensity * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({
+                        ...p,
+                        bodyPhysics: { ...p.bodyPhysics, intensity: v },
+                      }))
+                    }
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <SliderRow
+                      id="body-physics-stiffness"
+                      label="Stiffness"
+                      value={quadControls.bodyPhysics.stiffness}
+                      min={0.05}
+                      max={1}
+                      step={0.02}
+                      displayValue={`${Math.round(quadControls.bodyPhysics.stiffness * 100)}%`}
+                      onChange={(v) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          bodyPhysics: { ...p.bodyPhysics, stiffness: v },
+                        }))
+                      }
+                    />
+                    <SliderRow
+                      id="body-physics-damping"
+                      label="Damping"
+                      value={quadControls.bodyPhysics.damping}
+                      min={0.05}
+                      max={1}
+                      step={0.02}
+                      displayValue={`${Math.round(quadControls.bodyPhysics.damping * 100)}%`}
+                      onChange={(v) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          bodyPhysics: { ...p.bodyPhysics, damping: v },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
             </section>
           )}
 
@@ -1704,167 +2053,725 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
           )}
 
           {activeTab === 'head' && (
-            <section className="space-y-3">
-              <p className="text-[11px] text-[#969BA1]">
+            <section className="space-y-4">
+              <p className="text-[11px] leading-relaxed text-[#969BA1]">
                 {quadControls.v21Sculpt.enabled
-                  ? 'C² V21 facial sculpt active: almond eyes, ski-slope nose, Cupid’s-bow lips, and jawline baked onto the quad mesh with analytic normals.'
-                  : 'Structural skull, jaw, nose, and clean C-pinna ears. Enable C² V21 Head & Torso Sculpt in Body to project refined facial features.'}
+                  ? 'Realistic anatomy with smooth cranial-egg normals, procedural shader eyes, and contoured 3D lashes.'
+                  : 'Structural skull, smooth shading, procedural shader eyes, and 3D lashes. Enable V21 sculpt in Body for full facial contours.'}
               </p>
-              {quadControls.v21Sculpt.enabled && (
+
+              {/* Eye Preset Blending */}
+              <div className="space-y-2 pt-2 border-t border-[#26292D]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#E0DED9]">Eye Preset Blending</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1] cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={quadControls.faceLab.preserveIris}
+                        onChange={(e) =>
+                          setQuadControls((p) => ({
+                            ...p,
+                            faceLab: { ...p.faceLab, preserveIris: e.target.checked },
+                          }))
+                        }
+                        className="accent-[#B29670]"
+                      />
+                      <span>Preserve Iris</span>
+                    </label>
+                    <input
+                      type="color"
+                      aria-label="Iris color"
+                      value={quadControls.faceLab.eyeColorHex}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: { ...p.faceLab, eyeColorHex: e.target.value },
+                        }))
+                      }
+                      className="w-6 h-5 bg-transparent border border-[#323840] rounded cursor-pointer"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-[#969BA1]">Primary Shape</span>
+                    <select
+                      value={quadControls.faceLab.eyePresetA}
+                      onChange={(e) => {
+                        const nextId = e.target.value as EyePresetId;
+                        const presetIris: Record<EyePresetId, string> = {
+                          almond: '#5f6f80',
+                          'soft-round': '#6b5340',
+                          upturned: '#4e6f63',
+                          narrow: '#545864',
+                          hooded: '#6c5a48',
+                          downturned: '#5d6b7c',
+                        };
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: {
+                            ...p.faceLab,
+                            eyePresetA: nextId,
+                            eyeColorHex: p.faceLab.preserveIris
+                              ? p.faceLab.eyeColorHex
+                              : presetIris[nextId],
+                          },
+                        }));
+                      }}
+                      className="w-full px-2 py-1.5 rounded bg-[#191B1E] border border-[#323840] text-[#E0DED9] text-xs"
+                    >
+                      {EYE_SHAPE_PRESETS.map((ep) => (
+                        <option key={ep.id} value={ep.id}>
+                          {ep.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-[#969BA1]">Secondary Shape</span>
+                    <select
+                      value={quadControls.faceLab.eyePresetB}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: {
+                            ...p.faceLab,
+                            eyePresetB: e.target.value as EyePresetId,
+                          },
+                        }))
+                      }
+                      className="w-full px-2 py-1.5 rounded bg-[#191B1E] border border-[#323840] text-[#E0DED9] text-xs"
+                    >
+                      {EYE_SHAPE_PRESETS.map((ep) => (
+                        <option key={ep.id} value={ep.id}>
+                          {ep.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <SliderRow
-                  id="head-v21-str"
-                  label="V21 Facial Sculpt Blend"
-                  value={quadControls.v21Sculpt.headStrength}
+                  id="face-eye-blend"
+                  label="Preset Blend (A → B)"
+                  value={quadControls.faceLab.eyeBlend}
                   min={0}
                   max={1}
                   step={0.02}
-                  displayValue={`${Math.round(quadControls.v21Sculpt.headStrength * 100)}%`}
+                  displayValue={`${Math.round(quadControls.faceLab.eyeBlend * 100)}%`}
                   onChange={(v) =>
                     setQuadControls((p) => ({
                       ...p,
-                      v21Sculpt: { ...p.v21Sculpt, headStrength: v },
+                      faceLab: { ...p.faceLab, eyeBlend: v },
                     }))
                   }
                 />
+              </div>
+
+              {/* Eyes, Blink & Gaze */}
+              <div className="space-y-2.5 pt-2.5 border-t border-[#26292D]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#E0DED9]">Blink &amp; Gaze</span>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1] cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={quadControls.faceLab.autoBlink}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: { ...p.faceLab, autoBlink: e.target.checked },
+                        }))
+                      }
+                      className="accent-[#B29670]"
+                    />
+                    <span>Auto-Blink</span>
+                  </label>
+                </div>
+                <SliderRow
+                  id="face-blink-preview"
+                  label="Blink Preview"
+                  value={quadControls.faceLab.blinkPreview}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.blinkPreview * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, blinkPreview: v },
+                    }))
+                  }
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <SliderRow
+                    id="face-gaze-x"
+                    label="Gaze X"
+                    value={quadControls.faceLab.gazeX}
+                    min={-1}
+                    max={1}
+                    step={0.05}
+                    displayValue={quadControls.faceLab.gazeX.toFixed(2)}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({
+                        ...p,
+                        faceLab: { ...p.faceLab, gazeX: v },
+                      }))
+                    }
+                  />
+                  <SliderRow
+                    id="face-gaze-y"
+                    label="Gaze Y"
+                    value={quadControls.faceLab.gazeY}
+                    min={-1}
+                    max={1}
+                    step={0.05}
+                    displayValue={quadControls.faceLab.gazeY.toFixed(2)}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({
+                        ...p,
+                        faceLab: { ...p.faceLab, gazeY: v },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* 3D Eyelashes */}
+              <div className="space-y-2.5 pt-2.5 border-t border-[#26292D]">
+                <span className="block text-xs font-semibold text-[#E0DED9]">3D Eyelashes</span>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-[#969BA1]">Lash Style</span>
+                    <select
+                      value={quadControls.faceLab.lashPreset}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: { ...p.faceLab, lashPreset: e.target.value as LashPresetId },
+                        }))
+                      }
+                      className="w-full px-2 py-1.5 rounded bg-[#191B1E] border border-[#323840] text-[#E0DED9] text-xs"
+                    >
+                      {LASH_PRESET_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-[#969BA1]">Outer Branch</span>
+                    <select
+                      value={quadControls.faceLab.branchPreset}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: {
+                            ...p.faceLab,
+                            branchPreset: e.target.value as LashBranchPresetId,
+                          },
+                        }))
+                      }
+                      className="w-full px-2 py-1.5 rounded bg-[#191B1E] border border-[#323840] text-[#E0DED9] text-xs"
+                    >
+                      {LASH_BRANCH_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <SliderRow
+                  id="face-lower-lash"
+                  label="Lower Lash Width"
+                  value={quadControls.faceLab.lowerLashWidth}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  displayValue={
+                    quadControls.faceLab.lowerLashWidth <= 0.01
+                      ? 'Off'
+                      : `${Math.round(quadControls.faceLab.lowerLashWidth * 100)}%`
+                  }
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, lowerLashWidth: v },
+                    }))
+                  }
+                />
+              </div>
+
+              {/* 3D Sculpted Eyebrows */}
+              <div className="space-y-2.5 pt-2.5 border-t border-[#26292D]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#E0DED9]">3D Eyebrows</span>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1]">
+                    <span className="whitespace-nowrap">Color</span>
+                    <input
+                      type="color"
+                      value={quadControls.faceLab.browColorHex}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: { ...p.faceLab, browColorHex: e.target.value },
+                        }))
+                      }
+                      className="w-6 h-5 rounded border border-[#323840] bg-[#191B1E] cursor-pointer"
+                    />
+                  </label>
+                </div>
+                <label className="block space-y-1 text-xs">
+                  <span className="block text-[11px] text-[#969BA1]">Brow Style</span>
+                  <select
+                    value={quadControls.faceLab.browStyle}
+                    onChange={(e) =>
+                      setQuadControls((p) => ({
+                        ...p,
+                        faceLab: { ...p.faceLab, browStyle: e.target.value as BrowStyleId },
+                      }))
+                    }
+                    className="w-full px-2 py-1.5 rounded bg-[#191B1E] border border-[#323840] text-[#E0DED9] text-xs"
+                  >
+                    {BROW_STYLE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <SliderRow
+                  id="face-brow-height"
+                  label="Brow Height"
+                  value={quadControls.faceLab.browHeight}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.browHeight * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, browHeight: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-brow-thick"
+                  label="Brow Thickness"
+                  value={quadControls.faceLab.browThickness}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.browThickness * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, browThickness: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-brow-arch"
+                  label="Brow Arch"
+                  value={quadControls.faceLab.browArch}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.browArch * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, browArch: v },
+                    }))
+                  }
+                />
+              </div>
+
+              {/* Facial Sculpt, Smooth Shading & Nose/Ears */}
+              <div className="space-y-2.5 pt-2.5 border-t border-[#26292D]">
+                <span className="block text-xs font-semibold text-[#E0DED9]">
+                  Shading, Chin &amp; Sculpt
+                </span>
+                {quadControls.v21Sculpt.enabled && (
+                  <SliderRow
+                    id="head-v21-str"
+                    label="V21 Facial Sculpt Blend"
+                    value={quadControls.v21Sculpt.headStrength}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.v21Sculpt.headStrength * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({
+                        ...p,
+                        v21Sculpt: { ...p.v21Sculpt, headStrength: v },
+                      }))
+                    }
+                  />
+                )}
+                <SliderRow
+                  id="face-smooth-nrm"
+                  label="Smooth Face Normals"
+                  value={quadControls.faceLab.smoothNormalBlend}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.smoothNormalBlend * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, smoothNormalBlend: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-chin-round"
+                  label="Chin Roundness"
+                  value={quadControls.faceLab.chinRound}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.chinRound * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, chinRound: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-nostril-shade"
+                  label="Nostril Shade"
+                  value={quadControls.faceLab.nostrilShade}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.faceLab.nostrilShade * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      faceLab: { ...p.faceLab, nostrilShade: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-hw"
+                  label="Head Width"
+                  value={quadControls.craniofacial.headWidth}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.craniofacial.headWidth * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      craniofacial: { ...p.craniofacial, headWidth: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-hd"
+                  label="Head Depth"
+                  value={quadControls.craniofacial.headDepth}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.craniofacial.headDepth * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      craniofacial: { ...p.craniofacial, headDepth: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-jaw"
+                  label="Jaw Width"
+                  value={quadControls.craniofacial.jawWidth}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.craniofacial.jawWidth * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      craniofacial: { ...p.craniofacial, jawWidth: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-chin"
+                  label="Chin Projection"
+                  value={quadControls.craniofacial.chinProjection}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.craniofacial.chinProjection * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      craniofacial: { ...p.craniofacial, chinProjection: v },
+                    }))
+                  }
+                />
+                <div className="space-y-2 pt-1 border-t border-[#26292D]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#E0DED9]">Mouth &amp; Speech</span>
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1] cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={quadControls.faceLab.autoTalk}
+                        onChange={(e) =>
+                          setQuadControls((p) => ({
+                            ...p,
+                            faceLab: { ...p.faceLab, autoTalk: e.target.checked },
+                          }))
+                        }
+                        className="accent-[#B29670]"
+                      />
+                      <span>Auto-Talk</span>
+                    </label>
+                  </div>
+                  <SliderRow
+                    id="face-mouth-open"
+                    label="Mouth Open"
+                    value={quadControls.faceLab.mouthOpen}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.faceLab.mouthOpen * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({
+                        ...p,
+                        faceLab: { ...p.faceLab, mouthOpen: v },
+                      }))
+                    }
+                  />
+                  {quadControls.faceLab.autoTalk && (
+                    <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                      <span className="text-[11px] text-[#969BA1]">Speech Cadence</span>
+                      <div className="flex items-center gap-1">
+                        {(['slow', 'natural', 'fast'] as const).map((cadence) => (
+                          <button
+                            key={cadence}
+                            type="button"
+                            onClick={() =>
+                              setQuadControls((p) => ({
+                                ...p,
+                                faceLab: { ...p.faceLab, talkCadence: cadence },
+                              }))
+                            }
+                            className={`px-2 py-0.5 text-[10px] rounded transition-colors ${
+                              quadControls.faceLab.talkCadence === cadence
+                                ? 'bg-[#B29670] text-[#111315] font-semibold'
+                                : 'bg-[#191B1E] text-[#969BA1] hover:text-[#E0DED9]'
+                            }`}
+                          >
+                            {cadence.charAt(0).toUpperCase() + cadence.slice(1)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <SliderRow
+                  id="face-brow"
+                  label="Brow Prominence"
+                  value={quadControls.craniofacial.browProminence}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.craniofacial.browProminence * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      craniofacial: { ...p.craniofacial, browProminence: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="face-cheek"
+                  label="Cheekbone Width"
+                  value={quadControls.craniofacial.cheekboneWidth}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.craniofacial.cheekboneWidth * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({
+                      ...p,
+                      craniofacial: { ...p.craniofacial, cheekboneWidth: v },
+                    }))
+                  }
+                />
+                <SliderRow
+                  id="nose-proj"
+                  label="Nose Projection"
+                  value={quadControls.nose.projection}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.nose.projection * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({ ...p, nose: { ...p.nose, projection: v } }))
+                  }
+                />
+                <SliderRow
+                  id="nose-width"
+                  label="Nose Width"
+                  value={quadControls.nose.width}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.nose.width * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({ ...p, nose: { ...p.nose, width: v } }))
+                  }
+                />
+                <SliderRow
+                  id="nose-bridge"
+                  label="Nose Bridge Height"
+                  value={quadControls.nose.bridgeHeight}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.nose.bridgeHeight * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({ ...p, nose: { ...p.nose, bridgeHeight: v } }))
+                  }
+                />
+                <SliderRow
+                  id="nose-tilt"
+                  label="Nose Tip Tilt"
+                  value={quadControls.nose.tipTilt}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  displayValue={`${Math.round(quadControls.nose.tipTilt * 100)}%`}
+                  onChange={(v) =>
+                    setQuadControls((p) => ({ ...p, nose: { ...p.nose, tipTilt: v } }))
+                  }
+                />
+                <div className="pt-2 border-t border-[#26292D] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#E0DED9]">
+                      High-Detail Ears
+                    </span>
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1] cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={quadControls.faceLab.separateEars}
+                        onChange={(e) =>
+                          setQuadControls((p) => ({
+                            ...p,
+                            faceLab: { ...p.faceLab, separateEars: e.target.checked },
+                          }))
+                        }
+                        className="accent-[#B29670]"
+                      />
+                      Separate Element
+                    </label>
+                  </div>
+                  <label className="block space-y-1 text-xs">
+                    <span className="block text-[11px] text-[#969BA1]">Ear Silhouette</span>
+                    <select
+                      value={quadControls.faceLab.earStyle}
+                      disabled={!quadControls.faceLab.separateEars}
+                      onChange={(e) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          faceLab: { ...p.faceLab, earStyle: e.target.value as EarStyleId },
+                        }))
+                      }
+                      className="w-full px-2 py-1.5 rounded bg-[#191B1E] border border-[#323840] text-[#E0DED9] text-xs disabled:opacity-45"
+                    >
+                      {EAR_STYLE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <SliderRow
+                    id="ear-size"
+                    label="Ear Size"
+                    value={quadControls.ear.size}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.ear.size * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({ ...p, ear: { ...p.ear, size: v } }))
+                    }
+                  />
+                  <SliderRow
+                    id="ear-protrusion"
+                    label="Ear Protrusion"
+                    value={quadControls.ear.protrusion}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.ear.protrusion * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({ ...p, ear: { ...p.ear, protrusion: v } }))
+                    }
+                  />
+                  <SliderRow
+                    id="ear-tilt"
+                    label="Ear Tilt"
+                    value={quadControls.ear.tilt}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.ear.tilt * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({ ...p, ear: { ...p.ear, tilt: v } }))
+                    }
+                  />
+                  <SliderRow
+                    id="ear-lobe"
+                    label="Earlobe Length"
+                    value={quadControls.ear.lobeLength}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    displayValue={`${Math.round(quadControls.ear.lobeLength * 100)}%`}
+                    onChange={(v) =>
+                      setQuadControls((p) => ({ ...p, ear: { ...p.ear, lobeLength: v } }))
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* Quiet tabular face geometry verification readout */}
+              {quadInfo?.faceValidation && (
+                <div className="pt-2.5 border-t border-[#26292D] grid grid-cols-3 gap-x-3 gap-y-1 text-[11px] tabular-nums">
+                  <div className="space-y-0.5">
+                    <span className="block text-[#969BA1]">Temple Normal</span>
+                    <span
+                      className={
+                        quadInfo.faceValidation.templeSmooth ? 'text-[#E0DED9]' : 'text-[#D4B68C]'
+                      }
+                    >
+                      {quadInfo.faceValidation.templeMeanDeltaDeg.toFixed(1)}° / max{' '}
+                      {quadInfo.faceValidation.templeMaxDeltaDeg.toFixed(1)}°
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="block text-[#969BA1]">Nose Ratio</span>
+                    <span className="text-[#E0DED9]">
+                      {(quadInfo.faceValidation.noseToFaceRatio * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="block text-[#969BA1]">Face Symmetry</span>
+                    <span className="text-[#E0DED9]">
+                      {quadInfo.faceValidation.faceSymErrMm.toFixed(2)} mm
+                    </span>
+                  </div>
+                </div>
               )}
-              <SliderRow
-                id="face-hw"
-                label="Head Width"
-                value={quadControls.craniofacial.headWidth}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.craniofacial.headWidth * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({
-                    ...p,
-                    craniofacial: { ...p.craniofacial, headWidth: v },
-                  }))
-                }
-              />
-              <SliderRow
-                id="face-hd"
-                label="Head Depth"
-                value={quadControls.craniofacial.headDepth}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.craniofacial.headDepth * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({
-                    ...p,
-                    craniofacial: { ...p.craniofacial, headDepth: v },
-                  }))
-                }
-              />
-              <SliderRow
-                id="face-jaw"
-                label="Jaw Width"
-                value={quadControls.craniofacial.jawWidth}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.craniofacial.jawWidth * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({
-                    ...p,
-                    craniofacial: { ...p.craniofacial, jawWidth: v },
-                  }))
-                }
-              />
-              <SliderRow
-                id="face-chin"
-                label="Chin Projection"
-                value={quadControls.craniofacial.chinProjection}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.craniofacial.chinProjection * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({
-                    ...p,
-                    craniofacial: { ...p.craniofacial, chinProjection: v },
-                  }))
-                }
-              />
-              <SliderRow
-                id="face-brow"
-                label="Brow Prominence"
-                value={quadControls.craniofacial.browProminence}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.craniofacial.browProminence * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({
-                    ...p,
-                    craniofacial: { ...p.craniofacial, browProminence: v },
-                  }))
-                }
-              />
-              <SliderRow
-                id="face-cheek"
-                label="Cheekbone Width"
-                value={quadControls.craniofacial.cheekboneWidth}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.craniofacial.cheekboneWidth * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({
-                    ...p,
-                    craniofacial: { ...p.craniofacial, cheekboneWidth: v },
-                  }))
-                }
-              />
-              <SliderRow
-                id="nose-proj"
-                label="Nose Projection"
-                value={quadControls.nose.projection}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.nose.projection * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({ ...p, nose: { ...p.nose, projection: v } }))
-                }
-              />
-              <SliderRow
-                id="nose-width"
-                label="Nose Width"
-                value={quadControls.nose.width}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.nose.width * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({ ...p, nose: { ...p.nose, width: v } }))
-                }
-              />
-              <SliderRow
-                id="ear-size"
-                label="Ear Size"
-                value={quadControls.ear.size}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.ear.size * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({ ...p, ear: { ...p.ear, size: v } }))
-                }
-              />
-              <SliderRow
-                id="ear-protrusion"
-                label="Ear Protrusion"
-                value={quadControls.ear.protrusion}
-                min={0}
-                max={1}
-                step={0.02}
-                displayValue={`${Math.round(quadControls.ear.protrusion * 100)}%`}
-                onChange={(v) =>
-                  setQuadControls((p) => ({ ...p, ear: { ...p.ear, protrusion: v } }))
-                }
-              />
             </section>
           )}
 
@@ -2175,7 +3082,7 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
               <hr className="border-[#26292D]" />
 
               {/* Hair Controls */}
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#E0DED9]">Modular Hair</span>
                   <div className="flex items-center gap-1.5">
@@ -2204,27 +3111,206 @@ export const ExperimentalMeshPreview: React.FC<ExperimentalMeshPreviewProps> = (
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {PROCEDURAL_HAIR_STYLES.map((hs) => (
-                    <button
-                      key={hs.id}
-                      type="button"
-                      onClick={() =>
+
+                {/* Optional Root-to-Tip Dye Gradient */}
+                <div className="flex items-center gap-2 pt-0.5">
+                  <input
+                    type="color"
+                    aria-label="Hair tip dye color"
+                    value={wardrobeConfig.hairTipColorHex ?? '#c99768'}
+                    onChange={(e) =>
+                      setWardrobeConfig((p) => ({
+                        ...p,
+                        hairTipColorHex: e.target.value,
+                        hairTipBlend: (p.hairTipBlend ?? 0) > 0 ? p.hairTipBlend : 0.45,
+                      }))
+                    }
+                    className="w-6 h-5 bg-transparent border border-[#323840] rounded cursor-pointer shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <SliderRow
+                      id="hair-tip-blend"
+                      label="Tip Dye"
+                      value={wardrobeConfig.hairTipBlend ?? 0}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      displayValue={`${Math.round((wardrobeConfig.hairTipBlend ?? 0) * 100)}%`}
+                      onChange={(v) =>
                         setWardrobeConfig((p) => ({
                           ...p,
-                          hairStyle: hs.id as ProceduralHairStyleId,
+                          hairTipColorHex: p.hairTipColorHex ?? '#c99768',
+                          hairTipBlend: v,
                         }))
                       }
-                      className={`px-2 py-1.5 text-xs font-medium rounded border text-left truncate cursor-pointer ${
-                        wardrobeConfig.hairStyle === hs.id
-                          ? 'bg-[#26292D] text-[#D4B68C] border-[#B29670]'
-                          : 'bg-[#191B1E] text-[#969BA1] border-[#323840] hover:text-[#E0DED9]'
+                    />
+                  </div>
+                </div>
+
+                {/* Sex-filtered Catalog Tabs */}
+                <div className="grid grid-cols-3 gap-1 p-0.5 rounded bg-[#141618] border border-[#26292D]">
+                  {(
+                    [
+                      ['female', 'Female (22)'],
+                      ['male', 'Male (22)'],
+                      ['all', 'All (44)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setHairFilter(key)}
+                      className={`px-1.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                        hairFilter === key
+                          ? 'bg-[#26292D] text-[#D4B68C] border border-[#B29670]/70'
+                          : 'text-[#969BA1] border border-transparent hover:text-[#E0DED9]'
                       }`}
                     >
-                      {hs.label}
+                      {label}
                     </button>
                   ))}
                 </div>
+
+                <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWardrobeConfig((p) => ({
+                        ...p,
+                        hairStyle: 'bald',
+                      }))
+                    }
+                    className={`px-2 py-1.5 text-xs font-medium rounded border text-left truncate cursor-pointer ${
+                      wardrobeConfig.hairStyle === 'bald'
+                        ? 'bg-[#26292D] text-[#D4B68C] border-[#B29670]'
+                        : 'bg-[#191B1E] text-[#969BA1] border-[#323840] hover:text-[#E0DED9]'
+                    }`}
+                  >
+                    None / Bald
+                  </button>
+                  {getHairStylesForGroup(hairFilter)
+                    .filter((hs) => hs.id !== 'bald')
+                    .map((hs) => (
+                      <button
+                        key={hs.id}
+                        type="button"
+                        onClick={() =>
+                          setWardrobeConfig((p) => ({
+                            ...p,
+                            hairStyle: hs.id as ProceduralHairStyleId,
+                          }))
+                        }
+                        title={`${hs.label} (${hs.group})`}
+                        className={`px-2 py-1.5 text-xs font-medium rounded border text-left truncate cursor-pointer ${
+                          wardrobeConfig.hairStyle === hs.id
+                            ? 'bg-[#26292D] text-[#D4B68C] border-[#B29670]'
+                            : 'bg-[#191B1E] text-[#969BA1] border-[#323840] hover:text-[#E0DED9]'
+                        }`}
+                      >
+                        {hs.label}
+                      </button>
+                    ))}
+                </div>
+                {wardrobeConfig.hairStyle !== 'bald' && (
+                  <div className="space-y-2.5 pt-2 border-t border-[#26292D]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[#E0DED9]">
+                        Spring Physics
+                      </span>
+                      <label className="flex items-center gap-1.5 text-[11px] text-[#969BA1] cursor-pointer whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={quadControls.hairPhysics.enabled}
+                          onChange={(e) =>
+                            setQuadControls((p) => ({
+                              ...p,
+                              hairPhysics: { ...p.hairPhysics, enabled: e.target.checked },
+                            }))
+                          }
+                          className="accent-[#B29670]"
+                        />
+                        <span>Enabled</span>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <SliderRow
+                        id="hair-stiffness"
+                        label="Stiffness"
+                        value={quadControls.hairPhysics.stiffness}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        displayValue={`${Math.round(quadControls.hairPhysics.stiffness * 100)}%`}
+                        onChange={(v) =>
+                          setQuadControls((p) => ({
+                            ...p,
+                            hairPhysics: { ...p.hairPhysics, stiffness: v },
+                          }))
+                        }
+                      />
+                      <SliderRow
+                        id="hair-damping"
+                        label="Damping"
+                        value={quadControls.hairPhysics.damping}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        displayValue={`${Math.round(quadControls.hairPhysics.damping * 100)}%`}
+                        onChange={(v) =>
+                          setQuadControls((p) => ({
+                            ...p,
+                            hairPhysics: { ...p.hairPhysics, damping: v },
+                          }))
+                        }
+                      />
+                    </div>
+                    <SliderRow
+                      id="hair-gravity"
+                      label="Gravity"
+                      value={quadControls.hairPhysics.gravity ?? 0.35}
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      displayValue={`${Math.round((quadControls.hairPhysics.gravity ?? 0.35) * 100)}%`}
+                      onChange={(v) =>
+                        setQuadControls((p) => ({
+                          ...p,
+                          hairPhysics: { ...p.hairPhysics, gravity: v },
+                        }))
+                      }
+                    />
+                    {(() => {
+                      const cov = wardrobeBundle.pieces.find((p) => p.slot === 'hair')?.coverageReport;
+                      if (!cov) return null;
+                      return (
+                        <div className="grid grid-cols-4 gap-x-2 text-[10px] tabular-nums pt-1 text-[#969BA1]">
+                          <div>
+                            <span className="block">Crown</span>
+                            <span className={cov.stage1BaseOk ? 'text-[#E0DED9]' : 'text-[#D4B68C]'}>
+                              {Math.round(cov.crownCoverage * 100)}%
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block">Temple</span>
+                            <span className={cov.stage2LocksOk ? 'text-[#E0DED9]' : 'text-[#D4B68C]'}>
+                              {Math.round(cov.templeCoverage * 100)}%
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block">Nape</span>
+                            <span className={cov.stage1BaseOk ? 'text-[#E0DED9]' : 'text-[#D4B68C]'}>
+                              {Math.round(cov.napeCoverage * 100)}%
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block">Ear Clr</span>
+                            <span className="text-[#E0DED9]">{cov.earClearanceMm.toFixed(0)} mm</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
               </div>
 
               <hr className="border-[#26292D]" />

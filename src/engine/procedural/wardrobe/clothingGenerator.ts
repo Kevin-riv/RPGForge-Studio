@@ -1,6 +1,7 @@
 import { AnatomicalLandmark, MeshData } from '../../types';
 import { clamp, hexToLinearRgb, smoothstep } from '../../geometry/math';
-import { computeHumanoidSkinWeights, SkinningData } from '../skinning';
+import { BONE_INDEX_BY_ID, BONE_ORDER, computeHumanoidSkinWeights, SkinningData } from '../skinning';
+import { SoftBodyWeightContext, stripSoftBodyWeightsToCore } from '../softBodyPhysics';
 import {
   generateProceduralHair,
   ProceduralHairStyleId,
@@ -34,6 +35,8 @@ export type CapeStyleId = 'none' | 'short-mantle' | 'long-cloak';
 export interface ProceduralWardrobeConfig {
   hairStyle: ProceduralHairStyleId;
   hairColorHex: string;
+  hairTipColorHex?: string;
+  hairTipBlend?: number;
   top: TopGarmentId;
   bottom: BottomGarmentId;
   boots: BootsGarmentId;
@@ -570,14 +573,20 @@ export function assembleCharacterWardrobe(
   bodyMesh: MeshData,
   landmarks: AnatomicalLandmark[],
   config: Partial<ProceduralWardrobeConfig>,
-  subTags?: ArrayLike<number>
+  subTags?: ArrayLike<number>,
+  softBodyContext?: SoftBodyWeightContext
 ): AssembledWardrobeBundle {
   const cfg: ProceduralWardrobeConfig = {
     ...DEFAULT_WARDROBE_CONFIG,
     ...config,
     capeStyle: config.capeStyle ?? 'none',
   };
-  const bodySkinning = computeHumanoidSkinWeights(bodyMesh, landmarks);
+  const resolvedSoftCtx: SoftBodyWeightContext | undefined = softBodyContext
+    ? { ...softBodyContext, subTags: softBodyContext.subTags ?? subTags }
+    : subTags
+    ? { sexBlend: 1, chestVolume: 0.56, chestProjection: 0.58, gluteVolume: 0.6, thighVolume: 0.54, subTags }
+    : undefined;
+  const bodySkinning = computeHumanoidSkinWeights(bodyMesh, landmarks, resolvedSoftCtx);
   const byId = new Map(landmarks.map((l) => [l.id, l.position]));
 
   const pelvis = byId.get('pelvis') ?? [0, 0.92, 0];
@@ -621,7 +630,9 @@ export function assembleCharacterWardrobe(
       landmarks,
       cfg.hairStyle,
       cfg.hairColorHex,
-      subTags
+      subTags,
+      cfg.hairTipColorHex,
+      cfg.hairTipBlend ?? 0
     );
     if (hairPiece) pieces.push(hairPiece);
   }
@@ -980,7 +991,19 @@ export function assembleCharacterWardrobe(
       },
       [baseShell, ...extras]
     );
-    if (topPiece) pieces.push(topPiece);
+    if (topPiece) {
+      // Rigid steel plate armor stays solidly anchored to core torso bones;
+      // fitted cloth tops (tunic, ranger-vest, arcane-robe) keep inherited soft-tissue weights.
+      if (isPlate) {
+        stripSoftBodyWeightsToCore(
+          topPiece.skinIndices,
+          topPiece.skinWeights,
+          BONE_ORDER.length,
+          BONE_INDEX_BY_ID.chest
+        );
+      }
+      pieces.push(topPiece);
+    }
   }
 
   // 3. Bottom Garment (Trousers / Standalone Pleated Skirt / Armored Plate Greaves w/ 3D Knee Cops)
@@ -1107,7 +1130,17 @@ export function assembleCharacterWardrobe(
         },
         [bottomShell, ...extras]
       );
-      if (bottomPiece) pieces.push(bottomPiece);
+      if (bottomPiece) {
+        if (isPlate) {
+          stripSoftBodyWeightsToCore(
+            bottomPiece.skinIndices,
+            bottomPiece.skinWeights,
+            BONE_ORDER.length,
+            BONE_INDEX_BY_ID.pelvis
+          );
+        }
+        pieces.push(bottomPiece);
+      }
     }
   }
 

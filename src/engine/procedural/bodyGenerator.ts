@@ -1198,6 +1198,10 @@ export function generateProceduralBody(
   const { mesh, yOffsetApplied } = cage.build('ProceduralHumanoidBody', true);
   const shiftY = (y: number) => y + yOffsetApplied;
 
+  const yHeadLift = shiftY(yNeckTop);
+  const headApproxH = Math.max(0.18, shiftY(yHeadTop) - yHeadLift);
+  const lipScale = headApproxH / 0.230;
+
   const landmarks: AnatomicalLandmark[] = [
     { id: 'root', label: 'Root', side: 'center', parentId: null, position: [0, 0, 0], radiusHint: 0.04 },
     { id: 'pelvis', label: 'Pelvis', side: 'center', parentId: 'root', position: [0, shiftY(yLegTop + 0.03), spineCenterZ(0.1)], radiusHint: hipHalf * 0.45 },
@@ -1205,6 +1209,8 @@ export function generateProceduralBody(
     { id: 'chest', label: 'Chest', side: 'center', parentId: 'spine', position: [0, shiftY(prop.yChestLine), spineCenterZ(0.67)], radiusHint: chestHalf * 0.5 },
     { id: 'neck', label: 'Neck', side: 'center', parentId: 'chest', position: [0, shiftY(mix(yTorsoTop, yNeckTop, 0.4)), headCenterZ0 + 0.004], radiusHint: params.neckRadius },
     { id: 'head', label: 'Head', side: 'center', parentId: 'neck', position: [0, shiftY(mix(yNeckTop, yHeadTop, 0.45)), facePlaneZ], radiusHint: craniumHalfW * 0.85 },
+    { id: 'lip_upper', label: 'Lip Upper', side: 'center', parentId: 'head', position: [0, yHeadLift + headApproxH * 0.335, 0.056 * lipScale], radiusHint: 0.012 },
+    { id: 'lip_lower', label: 'Lip Lower', side: 'center', parentId: 'head', position: [0, yHeadLift + headApproxH * 0.420, 0.012 * lipScale], radiusHint: 0.016 },
     { id: 'clavicle_L', label: 'Clavicle L', side: 'left', parentId: 'chest', position: [armJoints.clavicleL![0], shiftY(armJoints.clavicleL![1]), armJoints.clavicleL![2]], radiusHint: 0.032 },
     { id: 'clavicle_R', label: 'Clavicle R', side: 'right', parentId: 'chest', position: [armJoints.clavicleR![0], shiftY(armJoints.clavicleR![1]), armJoints.clavicleR![2]], radiusHint: 0.032 },
     { id: 'shoulder_L', label: 'Shoulder L', side: 'left', parentId: 'clavicle_L', position: [armJoints.shoulderL![0], shiftY(armJoints.shoulderL![1]), armJoints.shoulderL![2]], radiusHint: upperArmR },

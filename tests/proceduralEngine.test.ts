@@ -50,6 +50,14 @@ import {
   verifyQuadCorrespondence,
   verifyVertexCorrespondence,
 } from '../src/engine/index';
+import { SUBTAG_NOSE } from '../src/engine/procedural/quadAnatomy/params';
+import {
+  DEFAULT_LIVELY_BODY_PHYSICS,
+  resolveSoftBodyContextFromControls,
+  SOFT_BODY_ACTIVE_BONE_IDS,
+  SoftBodySpringController,
+  VrmcSpringBoneExtension,
+} from '../src/engine/procedural/softBodyPhysics';
 import { ProceduralViewportRenderer } from '../src/engine/renderer/viewportRenderer';
 import * as THREE from 'three';
 import {
@@ -81,6 +89,8 @@ import {
   createProceduralSkinTextures,
 } from '../src/engine/renderer/skinLayer';
 import { sanitizeSkinPbrParams } from '../src/components/foundry/useSharedSkinParams';
+import { buildEyeAndLashGlbParts, computeEyeRadius, measureHeadFrame } from '../src/engine/procedural/quadAnatomy/faceLab';
+import { buildProceduralMouthAssembly } from '../src/engine/procedural/quadAnatomy/mouthAssembly';
 import { INITIAL_STATE } from '../src/data/initialState';
 import { RPG_PRESETS } from '../src/data/presets';
 
@@ -390,7 +400,7 @@ describe('Milestone 02: Anatomical Conventions, 24-Joint Landmarks & Junction Ev
     const res = generateProceduralBody({ presetId: 'masculine-average', lodProfile: 'player-medium' });
     const lms = res.landmarks ?? [];
     assert.equal(lms.length, LANDMARK_SPECS.length);
-    assert.equal(lms.length, 24);
+    assert.equal(lms.length, 26);
 
     const byId = new Map(lms.map((l) => [l.id, l]));
     const root = byId.get('root')!;
@@ -632,7 +642,7 @@ describe('Milestone 02: Full-Body Anatomy Presets, LODs & Dimorphism', () => {
     assert.equal(res.stats.isWatertight, true);
     assert.equal(res.stats.isManifold, true);
     assert.equal(res.stats.connectedComponents, 1);
-    assert.ok((res.landmarks?.length ?? 0) === 24);
+    assert.equal(res.landmarks?.length ?? 0, LANDMARK_SPECS.length);
   });
 
   it('produces reproducible non-empty offline QA visual captures via software Z-buffer renderer', async () => {
@@ -1000,7 +1010,7 @@ describe('Milestone 04.2: Pure-Quad Anatomy Engine, Adapter & LODs', () => {
         assert.equal(a.eulerCharacteristic, 2);
         assert.ok(a.signedVolume > 0.03);
         assert.ok(tri.groundAlignmentError < 1e-4);
-        assert.equal(res.landmarks?.length, 24);
+        assert.equal(res.landmarks?.length, LANDMARK_SPECS.length);
         assert.equal(res.weaponGripL.length, 3);
         assert.equal(res.weaponGripR.length, 3);
         if (lod === 'npc-low') {
@@ -1079,6 +1089,66 @@ describe('Milestone 04.2: Pure-Quad Anatomy Engine, Adapter & LODs', () => {
       assert.equal(verifyQuadCorrespondence(base.quadMesh, c.quadMesh).matches, true);
       assert.equal(c.quadAudit.eulerCharacteristic, 2);
       assert.equal(c.quadAudit.inconsistentOrientationEdgeCount, 0);
+    }
+  });
+
+  it('opens the mouth via anatomical TMJ mandible hinge + dark oral pocket while keeping nose pinned and Euler=2', () => {
+    for (const [presetId, sex] of [
+      ['feminine-average', 'female'],
+      ['masculine-average', 'male'],
+    ] as const) {
+      const closedCtrl = createDefaultQuadAnatomyControls(sex);
+      closedCtrl.faceLab.mouthOpen = 0;
+      const openCtrl = createDefaultQuadAnatomyControls(sex);
+      openCtrl.faceLab.mouthOpen = 0.8;
+
+      const closed = generateQuadProceduralBody({
+        presetId,
+        lodProfile: 'hero-high',
+        quadControls: closedCtrl,
+      });
+      const open = generateQuadProceduralBody({
+        presetId,
+        lodProfile: 'hero-high',
+        quadControls: openCtrl,
+      });
+
+      assert.equal(open.quadAudit.eulerCharacteristic, 2);
+      assert.equal(open.quadAudit.isWatertight, true);
+      assert.equal(open.quadAudit.degenerateQuadCount, 0);
+      assert.equal(verifyQuadCorrespondence(closed.quadMesh, open.quadMesh).matches, true);
+
+      // Upper nose tip remains stationary while lower lip/chin hinges downward
+      assert.ok(Math.abs(open.noseMetrics.tipZ - closed.noseMetrics.tipZ) < 1e-4);
+
+      const closedCols = computeAnatomicalSkinColors(closed.mesh, closed.landmarks, undefined, {
+        colorHex: '#dabca8',
+        mouthOpen: 0,
+        subTags: closed.quadMesh.subTags,
+        faceFrame: closed.faceFrame,
+      });
+      const openCols = computeAnatomicalSkinColors(open.mesh, open.landmarks, undefined, {
+        colorHex: '#dabca8',
+        mouthOpen: 0.8,
+        subTags: open.quadMesh.subTags,
+        faceFrame: open.faceFrame,
+      });
+
+      let maxRecessZ = 0;
+      let maxDropY = 0;
+      let minOralRed = 1;
+      for (let i = 0; i < open.mesh.positions.length / 3; i++) {
+        const dy = closed.mesh.positions[i * 3 + 1] - open.mesh.positions[i * 3 + 1];
+        const dz = closed.mesh.positions[i * 3 + 2] - open.mesh.positions[i * 3 + 2];
+        if (dy > maxDropY) maxDropY = dy;
+        if (dz > maxRecessZ) maxRecessZ = dz;
+        if (dz > 0.012 && Math.abs(open.mesh.positions[i * 3]) < 0.01) {
+          minOralRed = Math.min(minOralRed, openCols[i * 3]);
+        }
+      }
+      assert.ok(maxDropY > 0.010, `${presetId}: mandible should hinge down (${maxDropY})`);
+      assert.ok(maxRecessZ > 0.012, `${presetId}: oral pocket should recess (${maxRecessZ})`);
+      assert.ok(minOralRed < closedCols[0] * 0.6, `${presetId}: oral cavity should shade darker (${minOralRed})`);
     }
   });
 
@@ -1264,6 +1334,318 @@ describe('Milestone 04.2: Pure-Quad Anatomy Engine, Adapter & LODs', () => {
     assert.ok(maxTorsoDelta > 0.010, `Expected measurable v21 torso delta, got ${maxTorsoDelta}`);
     assert.ok(maxNormalDiff > 0.15, `Expected measurable v21 normal bake delta, got ${maxNormalDiff}`);
   });
+
+  it('scales eyes +30% with brow clearance and shapes female-only tapered oval chin/jawline while keeping upper face pinned on mouthOpen', () => {
+    const fem = generateQuadProceduralBody({ presetId: 'feminine-average', lodProfile: 'hero-high' });
+    const masc = generateQuadProceduralBody({ presetId: 'masculine-average', lodProfile: 'hero-high' });
+
+    const femCtrlOpen = createDefaultQuadAnatomyControls('female');
+    femCtrlOpen.faceLab.mouthOpen = 0.8;
+    const femOpen = generateQuadProceduralBody({
+      presetId: 'feminine-average',
+      lodProfile: 'hero-high',
+      quadControls: femCtrlOpen,
+    });
+
+    const measure = (res: typeof fem) => {
+      const ff = res.faceFrame!;
+      const rad = computeEyeRadius(ff.headH);
+      const frame = measureHeadFrame(res.mesh, res.landmarks, res.quadMesh.subTags);
+      const pos = res.mesh.positions;
+      let jawLowHalfW = 0;
+      let cheekHalfW = 0;
+      let chinMaxZ = -Infinity;
+      let lipMaxZ = -Infinity;
+      for (let i = 0; i < pos.length / 3; i++) {
+        const x = pos[i * 3];
+        const y = pos[i * 3 + 1];
+        const z = pos[i * 3 + 2];
+        const yf = (y - ff.yChin) / ff.headH;
+        if (yf >= 0.04 && yf <= 0.14 && z > 0.02) {
+          jawLowHalfW = Math.max(jawLowHalfW, Math.abs(x));
+          if (Math.abs(x) < 0.015) chinMaxZ = Math.max(chinMaxZ, z);
+        }
+        if (yf >= 0.20 && yf <= 0.34 && Math.abs(x) < 0.018) {
+          lipMaxZ = Math.max(lipMaxZ, z);
+        }
+        if (yf >= 0.42 && yf <= 0.56 && z > 0.01) {
+          cheekHalfW = Math.max(cheekHalfW, Math.abs(x));
+        }
+      }
+      return { ff, rad, frame, jawLowHalfW, cheekHalfW, chinMaxZ, lipMaxZ };
+    };
+
+    const mFem = measure(fem);
+    const mMasc = measure(masc);
+
+    // 30% enlarged eye radius band & clean brow clearance on both female and male
+    assert.ok(mFem.rad >= 0.0148 && mFem.rad <= 0.0193, `Female eye radius out of +30% range: ${mFem.rad}`);
+    assert.ok(mMasc.rad >= 0.0148 && mMasc.rad <= 0.0193, `Male eye radius out of +30% range: ${mMasc.rad}`);
+    assert.ok(mFem.frame.browY > mFem.frame.eyeY + mFem.rad, 'Female brow must clear enlarged eye');
+    assert.ok(mMasc.frame.browY > mMasc.frame.eyeY + mMasc.rad, 'Male brow must clear enlarged eye');
+
+    // Female-only tapered chin & sleek diagonal jawline vs preserved broad male jaw
+    assert.ok(mFem.jawLowHalfW < mFem.cheekHalfW * 0.65, `Female jaw should taper smoothly (${mFem.jawLowHalfW} vs cheek ${mFem.cheekHalfW})`);
+    assert.ok(mFem.jawLowHalfW < mMasc.jawLowHalfW - 0.015, `Male jaw (${mMasc.jawLowHalfW}) must remain noticeably broader than female (${mFem.jawLowHalfW})`);
+    assert.ok(mFem.chinMaxZ < mFem.lipMaxZ - 0.004, `Female pogonion (${mFem.chinMaxZ}) should tuck behind upper lip (${mFem.lipMaxZ})`);
+
+    // Upper face stays completely pinned when mouth opens on female
+    let upperFaceMaxDelta = 0;
+    for (let i = 0; i < fem.mesh.positions.length / 3; i++) {
+      const y = fem.mesh.positions[i * 3 + 1];
+      const z = fem.mesh.positions[i * 3 + 2];
+      if (y > mFem.ff.yChin + mFem.ff.headH * 0.30 && z > 0) {
+        const d = Math.hypot(
+          femOpen.mesh.positions[i * 3] - fem.mesh.positions[i * 3],
+          femOpen.mesh.positions[i * 3 + 1] - y,
+          femOpen.mesh.positions[i * 3 + 2] - z
+        );
+        upperFaceMaxDelta = Math.max(upperFaceMaxDelta, d);
+      }
+    }
+    assert.ok(upperFaceMaxDelta < 1e-4, `Upper face moved during mouthOpen: ${upperFaceMaxDelta}`);
+  });
+
+  it('sculpts smooth radix-to-tip nose bridge with darkened nostril pockets and parted lip cushions across M & F meshes', () => {
+    for (const presetId of ['feminine-average', 'masculine-average'] as const) {
+      const res = generateQuadProceduralBody({ presetId, lodProfile: 'hero-high' });
+      const ff = res.faceFrame!;
+      const cols = computeAnatomicalSkinColors(res.mesh, res.landmarks, undefined, {
+        colorHex: '#dabca8',
+        mouthOpen: 0,
+        subTags: res.quadMesh.subTags,
+        faceFrame: ff,
+      });
+      const pos = res.mesh.positions;
+      const st = res.quadMesh.subTags;
+
+      let radixZ = Infinity;
+      let upperLipZ = -Infinity;
+      let lowerLipZ = -Infinity;
+      let seamZ = Infinity;
+      let minNostrilRed = 1;
+      let maxColumellaRed = 0;
+
+      for (let i = 0; i < pos.length / 3; i++) {
+        const x = pos[i * 3];
+        const y = pos[i * 3 + 1];
+        const z = pos[i * 3 + 2];
+        const yf = (y - ff.yChin) / ff.headH;
+        const ax = Math.abs(x);
+        if (z < 0.04) continue;
+
+        if (ax < 0.003 && yf >= 0.545 && yf <= 0.59) {
+          radixZ = Math.min(radixZ, z);
+        }
+        if (ax < 0.003 && yf >= 0.195 && yf <= 0.232) {
+          lowerLipZ = Math.max(lowerLipZ, z);
+        }
+        if (ax < 0.003 && yf >= 0.240 && yf <= 0.256) {
+          seamZ = Math.min(seamZ, z);
+        }
+        if (ax < 0.003 && yf >= 0.260 && yf <= 0.285) {
+          upperLipZ = Math.max(upperLipZ, z);
+        }
+        if (st[i] === 20 && yf >= 0.415 && yf <= 0.435) {
+          if (ax < 0.002) maxColumellaRed = Math.max(maxColumellaRed, cols[i * 3]);
+          if (ax >= 0.0055 && ax <= 0.011 && z < res.noseMetrics.tipZ - 0.004) {
+            minNostrilRed = Math.min(minNostrilRed, cols[i * 3]);
+          }
+        }
+      }
+
+      assert.equal(res.quadAudit.eulerCharacteristic, 2);
+      assert.equal(res.quadAudit.isWatertight, true);
+      assert.equal(res.quadAudit.degenerateQuadCount, 0);
+      assert.ok(res.noseMetrics.tipZ > radixZ + 0.016, `${presetId}: tip must project cleanly forward from radix`);
+      assert.ok(minNostrilRed < maxColumellaRed * 0.90, `${presetId}: nostrils should shade darker than columella (${minNostrilRed} vs ${maxColumellaRed})`);
+      assert.ok(seamZ < upperLipZ - 0.004, `${presetId}: mouth parting line (${seamZ}) must recess beneath upper lip (${upperLipZ})`);
+      assert.ok(seamZ < lowerLipZ - 0.0035, `${presetId}: mouth parting line (${seamZ}) must recess beneath lower lip (${lowerLipZ})`);
+    }
+  });
+
+  it('maintains balanced cranial egg proportions widest at temples/parietal with deep occiput and rounded crown dome', () => {
+    for (const presetId of ['feminine-average', 'masculine-average'] as const) {
+      const res = generateQuadProceduralBody({ presetId, lodProfile: 'hero-high' });
+      const ff = res.faceFrame!;
+      const pos = res.mesh.positions;
+      const st = res.quadMesh.subTags;
+
+      let cheekW = 0;
+      let templeW = 0;
+      let crownCapW = 0;
+      let occiputMinZ = Infinity;
+      let browFrontMaxZ = -Infinity;
+      for (let i = 0; i < pos.length / 3; i++) {
+        if ((st[i] >= 10 && st[i] <= 15) || st[i] === 20) continue;
+        const x = pos[i * 3];
+        const y = pos[i * 3 + 1];
+        const z = pos[i * 3 + 2];
+        const yf = (y - ff.yChin) / ff.headH;
+        const ax = Math.abs(x);
+        if (yf >= 0.36 && yf <= 0.44) cheekW = Math.max(cheekW, ax * 2);
+        if (yf >= 0.64 && yf <= 0.74) {
+          templeW = Math.max(templeW, ax * 2);
+          occiputMinZ = Math.min(occiputMinZ, z);
+          browFrontMaxZ = Math.max(browFrontMaxZ, z);
+        }
+        if (yf >= 0.96 && yf <= 1.005) crownCapW = Math.max(crownCapW, ax * 2);
+      }
+
+      const depthRatio = (browFrontMaxZ - occiputMinZ) / ff.headH;
+      const widthRatio = templeW / ff.headH;
+      assert.ok(templeW > cheekW, `${presetId}: cranium temples (${templeW}) must be wider than mid-cheeks (${cheekW})`);
+      assert.ok(widthRatio >= 0.65 && widthRatio <= 0.78, `${presetId}: cranial width ratio out of range: ${widthRatio}`);
+      assert.ok(depthRatio >= 0.85 && depthRatio <= 0.98, `${presetId}: cranial depth ratio out of range: ${depthRatio}`);
+      assert.ok(Math.abs(occiputMinZ) > browFrontMaxZ, `${presetId}: occiput should sweep farther behind center than brow projects forward`);
+      assert.ok(crownCapW < templeW * 0.46, `${presetId}: crown cap should taper smoothly rather than form a flat lid (${crownCapW} vs ${templeW})`);
+    }
+  });
+
+  it('maintains poised cylindrical neck, horizontal shoulder shelf, smooth upper-back S-curve, and balanced head stature', () => {
+    for (const presetId of ['feminine-average', 'masculine-average'] as const) {
+      const res = generateQuadProceduralBody({ presetId, lodProfile: 'player-medium' });
+      const ff = res.faceFrame!;
+      const pos = res.mesh.positions;
+      const regs = res.mesh.regionIds;
+      const st = res.quadMesh.subTags;
+      const lm = Object.fromEntries(res.landmarks.map((l) => [l.id, l.position]));
+      const H = res.mesh.bounds.size[1];
+
+      const headRatio = H / ff.headH;
+      assert.ok(headRatio >= 7.2 && headRatio <= 7.8, `${presetId}: stature/head ratio out of range: ${headRatio}`);
+
+      let neckMidW = 0;
+      let neckBaseW = 0;
+      let upperNeckW = 0;
+      let skullBaseW = 0;
+      let templeW = 0;
+      let shW = 0;
+      let hipW = 0;
+      let earLobeZ = -Infinity;
+      let earApexZ = Infinity;
+      for (let i = 0; i < pos.length / 3; i++) {
+        const r = regs[i];
+        const x = Math.abs(pos[i * 3]);
+        const y = pos[i * 3 + 1];
+        const z = pos[i * 3 + 2];
+        const s = st[i];
+        if (r === 1) {
+          const tn = (y - lm.neck[1]) / (ff.yChin - lm.neck[1]);
+          if (tn > 0.35 && tn < 0.75) neckMidW = Math.max(neckMidW, x * 2);
+          if (tn < 0.15) neckBaseW = Math.max(neckBaseW, x * 2);
+          if (y > ff.yChin - 0.012 && y <= ff.yChin) upperNeckW = Math.max(upperNeckW, x * 2);
+        }
+        if (r === 0 && !((s >= 10 && s <= 15) || s === 20)) {
+          const yf = (y - ff.yChin) / ff.headH;
+          if (yf >= 0.64 && yf <= 0.74) templeW = Math.max(templeW, x * 2);
+          if (y >= ff.yChin && y < ff.yChin + 0.015) skullBaseW = Math.max(skullBaseW, x * 2);
+        }
+        if (pos[i * 3] > 0 && s >= 10 && s <= 15) {
+          if (y < ff.earCenterY - 0.015) earLobeZ = Math.max(earLobeZ, z);
+          if (y > ff.earCenterY + 0.015) earApexZ = Math.min(earApexZ, z);
+        }
+        if ((r === 2 || r === 5) && Math.abs(y - lm.shoulder_L[1]) < 0.025) shW = Math.max(shW, x * 2);
+        if (r === 4 && Math.abs(y - lm.pelvis[1]) < 0.03) hipW = Math.max(hipW, x * 2);
+      }
+
+      const neckToTemple = neckMidW / templeW;
+      const baseToMid = neckBaseW / neckMidW;
+      assert.ok(neckToTemple >= 0.56 && neckToTemple <= 0.72, `${presetId}: neck/temple ratio out of range: ${neckToTemple}`);
+      assert.ok(baseToMid < 1.65, `${presetId}: neck base flares into a tent cone (${baseToMid})`);
+      assert.ok(shW > hipW, `${presetId}: shoulder span (${shW}) should exceed hip span (${hipW})`);
+
+      // Seamless craniocervical union: skull base matches or exceeds cervical neck width (zero amphora/lightbulb waist pinch)
+      assert.ok(
+        skullBaseW >= upperNeckW * 0.98,
+        `${presetId}: skull base (${skullBaseW.toFixed(4)}m) constricted narrower than neck column (${upperNeckW.toFixed(4)}m)`
+      );
+
+      // Realistic human ear backward tilt: lobule is pitched forward and apex is pitched backward (~15° angle)
+      assert.ok(
+        earLobeZ > earApexZ + 0.030,
+        `${presetId}: ear should tilt posteriorly by ~15 deg (lobeZ=${earLobeZ.toFixed(4)} vs apexZ=${earApexZ.toFixed(4)})`
+      );
+
+      // Clavicle-to-neck-base slope stays poised rather than drooping steeply
+      const slopeClavDeg =
+        (Math.atan2(pos[702 * 3 + 1] - pos[670 * 3 + 1], pos[670 * 3] - pos[702 * 3]) * 180) / Math.PI;
+      assert.ok(slopeClavDeg > 8 && slopeClavDeg < 30, `${presetId}: clavicle slope out of poised range: ${slopeClavDeg}`);
+
+      // Upper-back midline S-curve has no sharp shelf cliff (> 18mm z-step per 22mm height)
+      let prevZ: number | null = null;
+      for (let ty = lm.chest[1] + 0.04; ty <= ff.yChin - 0.01; ty += 0.022) {
+        let minZ = Infinity;
+        for (let i = 0; i < pos.length / 3; i++) {
+          if (Math.abs(pos[i * 3]) < 0.025 && pos[i * 3 + 2] < 0 && Math.abs(pos[i * 3 + 1] - ty) < 0.012 && regs[i] <= 2) {
+            minZ = Math.min(minZ, pos[i * 3 + 2]);
+          }
+        }
+        if (minZ < Infinity) {
+          if (prevZ !== null) {
+            assert.ok(
+              Math.abs(minZ - prevZ) < 0.018,
+              `${presetId}: sharp upper-back cliff (${Math.abs(minZ - prevZ) * 1000}mm) near y=${(ty * 1000).toFixed(0)}mm`
+            );
+          }
+          prevZ = minZ;
+        }
+      }
+
+      assert.equal(res.quadAudit.eulerCharacteristic, 2);
+      assert.equal(res.quadAudit.isWatertight, true);
+      assert.equal(res.quadAudit.degenerateQuadCount, 0);
+    }
+  });
+
+  it('assembles procedural dental arches, tongue, and pharyngeal cavity with anatomical TMJ hinge kinematics', () => {
+    const res = generateQuadProceduralBody({
+      presetId: 'feminine-athletic',
+      lodProfile: 'player-medium',
+    });
+    const controls = createDefaultQuadAnatomyControls('female');
+    controls.faceLab.mouthOpen = 0.5;
+    controls.faceLab.autoTalk = true;
+
+    const mouth = buildProceduralMouthAssembly({
+      mesh: res.mesh,
+      landmarks: res.landmarks,
+      subTags: res.subTags,
+      faceLab: controls.faceLab,
+    });
+
+    assert.ok(mouth.group instanceof THREE.Group);
+    assert.ok(mouth.upperTeethMesh instanceof THREE.Mesh);
+    assert.ok(mouth.lowerTeethMesh instanceof THREE.Mesh);
+    assert.ok(mouth.tongueMesh instanceof THREE.Mesh);
+    assert.ok(mouth.pharynxMesh instanceof THREE.Mesh);
+
+    // Verify finite geometry positions and vertex counts
+    const upPos = mouth.upperTeethMesh.geometry.getAttribute('position');
+    const loPos = mouth.lowerTeethMesh.geometry.getAttribute('position');
+    const tPos = mouth.tongueMesh.geometry.getAttribute('position');
+    const phPos = mouth.pharynxMesh.geometry.getAttribute('position');
+
+    assert.ok(upPos.count > 100);
+    assert.ok(loPos.count > 100);
+    assert.ok(tPos.count > 100);
+    assert.ok(phPos.count > 100);
+
+    for (let i = 0; i < upPos.count; i++) {
+      assert.ok(Number.isFinite(upPos.getX(i)));
+      assert.ok(Number.isFinite(upPos.getY(i)));
+      assert.ok(Number.isFinite(upPos.getZ(i)));
+    }
+
+    // Verify TMJ rotation angle matches mouthOpen * 0.36
+    assert.ok(
+      Math.abs(mouth.jawPivot.rotation.x - 0.5 * 0.36) < 1e-4,
+      `expected jawPivot.rotation.x to be ~${(0.5 * 0.36).toFixed(4)}, got ${mouth.jawPivot.rotation.x}`
+    );
+
+    // Clean disposal
+    mouth.dispose();
+  });
 });
 
 describe('Procedural PBR Skin Layer', () => {
@@ -1396,13 +1778,13 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
     for (const presetId of ['masculine-athletic', 'feminine-average'] as const) {
       const res = generateQuadProceduralBody({ presetId, lodProfile: 'player-medium' });
       const lms = res.landmarks ?? [];
-      assert.equal(lms.length, 24);
+      assert.equal(lms.length, LANDMARK_SPECS.length);
 
       const skin = computeHumanoidSkinWeights(res.mesh, lms);
       const vCount = res.mesh.positions.length / 3;
 
       assert.equal(skin.audit.vertexCount, vCount);
-      assert.equal(skin.audit.boneCount, 24);
+      assert.equal(skin.audit.boneCount, 34);
       assert.equal(skin.audit.zeroWeightVertexCount, 0);
       assert.ok(skin.audit.maxWeightSumError < 1e-4);
 
@@ -1417,7 +1799,7 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
         for (let k = 0; k < 4; k++) {
           const jIdx = skin.skinIndices[b + k];
           const w = skin.skinWeights[b + k];
-          assert.ok(jIdx < 24, `Out-of-range joint index ${jIdx}`);
+          assert.ok(jIdx < 34, `Out-of-range joint index ${jIdx}`);
           assert.ok(Number.isFinite(w) && w >= 0 && w <= 1.0001);
           sum += w;
         }
@@ -1426,7 +1808,10 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
         // Verify primary bone affinity on key anatomical zones
         const primary = skin.skinIndices[b];
         if (regs[v] === 0 && pos[v * 3 + 1] > neckY + 0.08) {
-          assert.equal(primary, BONE_INDEX_BY_ID.head, 'Crown/face vertices should bind to head bone');
+          assert.ok(
+            primary === BONE_INDEX_BY_ID.head || primary === BONE_INDEX_BY_ID.lip_upper || primary === BONE_INDEX_BY_ID.lip_lower,
+            'Crown/face vertices should bind to head or lip bones'
+          );
         }
         if (regs[v] === 8 && pos[v * 3] > 0.1) {
           assert.ok(
@@ -1497,7 +1882,7 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
     }
   });
 
-  it('synthesizes all 8 finite RPG AnimationClips and exports valid Godot-ready binary .GLB', async () => {
+  it('synthesizes all 9 finite RPG AnimationClips and exports valid Godot-ready binary .GLB', async () => {
     const res = generateQuadProceduralBody({
       presetId: 'feminine-athletic',
       lodProfile: 'npc-low',
@@ -1519,8 +1904,8 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
       includeAnimations: true,
     });
     assert.ok(exported.byteLength > 20000);
-    assert.equal(exported.boneCount, 24);
-    assert.equal(exported.animationCount, 8);
+    assert.equal(exported.boneCount, 34);
+    assert.equal(exported.animationCount, 9);
     assert.equal(exported.filename, 'elara_test.glb');
 
     const glb = parseGlbBinaryJson(exported.buffer);
@@ -1529,7 +1914,7 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
 
     const skins = glb.json.skins as Array<{ joints: number[] }>;
     assert.ok(Array.isArray(skins) && skins.length === 1);
-    assert.equal(skins[0].joints.length, 24);
+    assert.equal(skins[0].joints.length, 34);
 
     const meshes = glb.json.meshes as Array<{ primitives: Array<{ attributes: Record<string, number> }> }>;
     const attrs = meshes[0].primitives[0].attributes;
@@ -1538,7 +1923,7 @@ describe('Update 2 (v0.55): Procedural Skinning, RPG Animations & GLB Export', (
     }
 
     const anims = glb.json.animations as Array<{ name: string }>;
-    assert.equal(anims.length, 8);
+    assert.equal(anims.length, 9);
     assert.deepEqual(
       anims.map((a) => a.name),
       Array.from(CORE_RPG_ANIMATION_NAMES)
@@ -1626,6 +2011,40 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
       minYs.get('ponytail')! < minYs.get('short-crop')!,
       'Expected ponytail waterfall to descend below short-crop'
     );
+
+    const maleStyles = PROCEDURAL_HAIR_STYLES.filter((s) => s.group === 'male');
+    const femaleStyles = PROCEDURAL_HAIR_STYLES.filter((s) => s.group === 'female');
+    assert.ok(maleStyles.length >= 20, `Expected >= 20 male hairstyles, got ${maleStyles.length}`);
+    assert.ok(
+      femaleStyles.length >= 20,
+      `Expected >= 20 female hairstyles, got ${femaleStyles.length}`
+    );
+    for (const s of PROCEDURAL_HAIR_STYLES) {
+      assert.ok(s.motionProfile, `Expected explicit motionProfile on ${s.id}`);
+    }
+
+    // Tip-dye gradient should tint strand tips distinctly from base-color-only output
+    const solidPiece = generateProceduralHair(
+      res.mesh,
+      lms,
+      'f-high-twintails',
+      '#2a1f1a',
+      res.quadMesh.subTags
+    )!;
+    const dyedPiece = generateProceduralHair(
+      res.mesh,
+      lms,
+      'f-high-twintails',
+      '#2a1f1a',
+      res.quadMesh.subTags,
+      '#d98ca8',
+      0.85
+    )!;
+    let colorDiffSum = 0;
+    for (let i = 0; i < solidPiece.mesh.colors!.length; i++) {
+      colorDiffSum += Math.abs(solidPiece.mesh.colors![i] - dyedPiece.mesh.colors![i]);
+    }
+    assert.ok(colorDiffSum > 10, 'Expected tip-dye gradient to shift vertex colors');
   });
 
   it('assembles conformal clothing shells with boundary-safe anti-clip skin masking on M & F bodies', () => {
@@ -1738,8 +2157,8 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
       includeAnimations: true,
     });
     assert.equal(exported.meshCount, 7, 'Expected masked body + hair + 4 armor pieces + long cloak');
-    assert.equal(exported.boneCount, 24);
-    assert.equal(exported.animationCount, 8);
+    assert.equal(exported.boneCount, 34);
+    assert.equal(exported.animationCount, 9);
 
     const glb = parseGlbBinaryJson(exported.buffer);
     const meshes = glb.json.meshes as Array<{ name?: string }>;
@@ -1861,6 +2280,752 @@ describe('RPGForge Update 3 — Modular Hair, Conformal Clothing, 8-Dir Sprites 
     for (const p of skirtBundle.pieces) {
       assert.ok(p.mesh.positions.every((v) => Number.isFinite(v)));
       assert.ok(p.mesh.normals.every((v) => Number.isFinite(v)));
+    }
+  });
+
+  it('builds watertight mouthbag cavity, binds 2-bone LBS mouth weights, and includes lip tracks in Talk clip', () => {
+    for (const presetId of ['feminine-average', 'masculine-average'] as const) {
+      const res = generateQuadProceduralBody({ presetId, lodProfile: 'hero-high' });
+      assert.equal(res.stats.isWatertight, true, `${presetId} mouthbag must stay watertight`);
+      assert.equal(res.stats.isManifold, true, `${presetId} mouthbag must stay manifold`);
+      assert.equal(res.quadAudit.eulerCharacteristic, 2, `${presetId} Euler chi must remain 2`);
+      assert.equal(res.quadAudit.boundaryEdgeCount, 0, `${presetId} must have 0 open edges`);
+
+      const subTags = res.quadMesh.subTags;
+      let oralBagCount = 0;
+      for (let i = 0; i < subTags.length; i++) {
+        if (subTags[i] === 24) oralBagCount++;
+      }
+      assert.ok(oralBagCount >= 40, `Expected dense watertight SUBTAG_ORAL_BAG interior vertices, got ${oralBagCount}`);
+
+      const lms = res.landmarks ?? [];
+      const skin = computeHumanoidSkinWeights(res.mesh, lms);
+      assert.ok(skin.audit.boneVertexCoverage.lip_lower > 10, 'lip_lower must bind lower lip/chin vertices');
+
+      // CPU linear-blend skinning test: rotate lip_lower around TMJ pivot by +0.36 rad
+      const lipLowerLm = lms.find((l) => l.id === 'lip_lower')!;
+      const headLm = lms.find((l) => l.id === 'head')!;
+      const lipUpperLm = lms.find((l) => l.id === 'lip_upper')!;
+      const bJaw = BONE_INDEX_BY_ID.lip_lower;
+      const bUp = BONE_INDEX_BY_ID.lip_upper;
+      const angJaw = 0.36;
+      const cj = Math.cos(angJaw);
+      const sj = Math.sin(angJaw);
+      const angUp = -0.16;
+      const cu = Math.cos(angUp);
+      const su = Math.sin(angUp);
+
+      const pos = res.mesh.positions;
+      const chinY = res.mesh.bounds.max[1] - 0.23;
+      let maxLowerLipDrop = 0;
+      let maxUpperFaceDrift = 0;
+
+      for (let v = 0; v < pos.length / 3; v++) {
+        const x = pos[v * 3];
+        const y = pos[v * 3 + 1];
+        const z = pos[v * 3 + 2];
+        let nx = 0;
+        let ny = 0;
+        let nz = 0;
+        for (let k = 0; k < 4; k++) {
+          const j = skin.skinIndices[v * 4 + k];
+          const w = skin.skinWeights[v * 4 + k];
+          if (w <= 0) continue;
+          if (j === bJaw) {
+            const dy = y - lipLowerLm.position[1];
+            const dz = z - lipLowerLm.position[2];
+            nx += w * x;
+            ny += w * (lipLowerLm.position[1] + dy * cj - dz * sj);
+            nz += w * (lipLowerLm.position[2] + dy * sj + dz * cj);
+          } else if (j === bUp) {
+            const dy = y - lipUpperLm.position[1];
+            const dz = z - lipUpperLm.position[2];
+            nx += w * x;
+            ny += w * (lipUpperLm.position[1] + dy * cu - dz * su);
+            nz += w * (lipUpperLm.position[2] + dy * su + dz * cu);
+          } else {
+            nx += w * x;
+            ny += w * y;
+            nz += w * z;
+          }
+        }
+        if (Math.abs(x) < 0.025 && y > chinY && y < chinY + 0.056 && z > 0.04) {
+          maxLowerLipDrop = Math.max(maxLowerLipDrop, y - ny);
+        }
+        if (res.mesh.regionIds![v] === 0 && y > headLm.position[1] + 0.01) {
+          maxUpperFaceDrift = Math.max(maxUpperFaceDrift, Math.hypot(nx - x, ny - y, nz - z));
+        }
+      }
+
+      assert.ok(maxLowerLipDrop > 0.015, `Expected skeletal lip_lower drop > 15mm, got ${(maxLowerLipDrop * 1000).toFixed(1)}mm`);
+      assert.ok(maxUpperFaceDrift < 1e-4, `Upper face/nose/eyes must remain immobile (${maxUpperFaceDrift})`);
+
+      const clips = buildCoreHumanoidAnimationClips(lms);
+      const talkClip = clips.find((c) => c.name === 'Talk');
+      assert.ok(talkClip, 'Expected Talk animation clip');
+      assert.ok(
+        talkClip!.tracks.some((t) => t.name.startsWith('lip_lower.')),
+        'Talk animation clip must drive lip_lower bone'
+      );
+      assert.ok(
+        talkClip!.tracks.some((t) => t.name.startsWith('lip_upper.')),
+        'Talk animation clip must drive lip_upper bone'
+      );
+    }
+  });
+
+  it('generates closed Surface Nets anatomical ears across human, elf-pointed, and high-fae styles', () => {
+    const res = generateQuadProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'player-medium' });
+    const controls = createDefaultQuadAnatomyControls('female');
+    const styleBounds: Record<string, { maxY: number; minZ: number; tris: number }> = {};
+
+    for (const earStyle of ['human', 'elf-pointed', 'high-fae'] as const) {
+      const parts = buildEyeAndLashGlbParts({
+        mesh: res.mesh,
+        landmarks: res.landmarks,
+        subTags: res.quadMesh.subTags,
+        faceLab: { ...controls.faceLab, earStyle, separateEars: true },
+        earParams: controls.ear,
+      });
+
+      const earL = parts.find((p) => p.name === 'ear_detail_L');
+      const earR = parts.find((p) => p.name === 'ear_detail_R');
+      assert.ok(earL && earR, `Expected left and right Surface Nets ears for ${earStyle}`);
+
+      for (const earPart of [earL!, earR!]) {
+        const g = earPart.geometry;
+        const pos = g.getAttribute('position');
+        const norm = g.getAttribute('normal');
+        const col = g.getAttribute('color');
+        const uv = g.getAttribute('uv');
+        const idx = g.getIndex();
+        assert.ok(pos && norm && col && uv && idx);
+        const triCount = idx.count / 3;
+        assert.ok(triCount > 2000, `Expected high-detail ear tris > 2000 for ${earStyle}, got ${triCount}`);
+        for (let i = 0; i < pos.count * 3; i++) {
+          assert.ok(Number.isFinite((pos.array as Float32Array)[i]));
+          assert.ok(Number.isFinite((norm.array as Float32Array)[i]));
+          assert.ok(Number.isFinite((col.array as Float32Array)[i]));
+        }
+        for (let i = 0; i < uv.count * 2; i++) {
+          assert.ok(Number.isFinite((uv.array as Float32Array)[i]));
+        }
+      }
+
+      const posL = earL!.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const posR = earR!.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let maxY = -Infinity;
+      let minZ = Infinity;
+      let minYLobeZ = 0;
+      let minY = Infinity;
+      let maxYApexZ = 0;
+      for (let i = 0; i < posL.count; i++) {
+        const lx = posL.getX(i);
+        const ly = posL.getY(i);
+        const lz = posL.getZ(i);
+        assert.ok(lx > 0, 'Left ear vertices should reside on +X side');
+        assert.ok(Math.abs(posR.getX(i) + lx) < 1e-4, 'Right ear must mirror left ear X symmetrically');
+        if (ly > maxY) {
+          maxY = ly;
+          maxYApexZ = lz;
+        }
+        if (ly < minY) {
+          minY = ly;
+          minYLobeZ = lz;
+        }
+        if (lz < minZ) minZ = lz;
+      }
+      assert.ok(minYLobeZ > maxYApexZ, `Ear tilt should angle lobe anteriorly relative to superior helix (${earStyle})`);
+      styleBounds[earStyle] = { maxY, minZ, tris: earL!.geometry.getIndex()!.count / 3 };
+
+      for (const p of parts) p.geometry.dispose();
+    }
+
+    assert.ok(
+      styleBounds['high-fae'].maxY > styleBounds['elf-pointed'].maxY &&
+        styleBounds['elf-pointed'].maxY > styleBounds['human'].maxY,
+      `Expected rising ear apex hierarchy across styles: ${JSON.stringify(styleBounds)}`
+    );
+    assert.ok(
+      styleBounds['high-fae'].minZ < styleBounds['human'].minZ,
+      `Expected swept posterior ear apex on high-fae: ${JSON.stringify(styleBounds)}`
+    );
+  });
+
+  it('maintains smooth normal continuity across lower breast/axilla, inguinal crease, and separate-ear skull junction', () => {
+    const res = generateQuadProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'hero-high' });
+    assert.ok(res.v21Metrics?.enabled);
+    assert.ok(
+      (res.v21Metrics?.meanResidualError ?? 1) < 0.0015,
+      `Expected <1.5mm v21 residual error after transition smoothing, got ${res.v21Metrics?.meanResidualError}`
+    );
+    assert.ok(
+      (res.v21Metrics?.maxSymErrMm ?? 99) < 0.01,
+      `Expected <0.01mm bilateral symmetry error, got ${res.v21Metrics?.maxSymErrMm}`
+    );
+
+    const pos = res.mesh.positions;
+    const nrm = res.mesh.normals;
+    const quads = res.quadMesh.quads;
+    const lmMap = new Map(res.landmarks.map((l) => [l.id, l.position]));
+    const chestY = lmMap.get('chest')?.[1] ?? 1.24;
+    const waistY = lmMap.get('spine')?.[1] ?? 1.06;
+    const pelvisY = lmMap.get('pelvis')?.[1] ?? 0.90;
+
+    const measureEdgeNormalStats = (inZone: (x: number, y: number, z: number) => boolean) => {
+      let sumDeg = 0;
+      let maxDeg = 0;
+      let count = 0;
+      const seen = new Set<string>();
+      for (let f = 0; f < quads.length; f += 4) {
+        const vs = [quads[f], quads[f + 1], quads[f + 2], quads[f + 3]];
+        for (let k = 0; k < 4; k++) {
+          const a = vs[k];
+          const b = vs[(k + 1) & 3];
+          const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const mx = 0.5 * (pos[a * 3] + pos[b * 3]);
+          const my = 0.5 * (pos[a * 3 + 1] + pos[b * 3 + 1]);
+          const mz = 0.5 * (pos[a * 3 + 2] + pos[b * 3 + 2]);
+          if (!inZone(mx, my, mz)) continue;
+          const dot = Math.max(
+            -1,
+            Math.min(
+              1,
+              nrm[a * 3] * nrm[b * 3] + nrm[a * 3 + 1] * nrm[b * 3 + 1] + nrm[a * 3 + 2] * nrm[b * 3 + 2]
+            )
+          );
+          const deg = (Math.acos(dot) * 180) / Math.PI;
+          sumDeg += deg;
+          if (deg > maxDeg) maxDeg = deg;
+          count++;
+        }
+      }
+      return { count, meanDeg: count > 0 ? sumDeg / count : 0, maxDeg };
+    };
+
+    const breastFoldStats = measureEdgeNormalStats(
+      (x, y, z) => z > 0.02 && y >= chestY - 0.14 && y <= chestY + 0.02 && Math.abs(x) > 0.015 && Math.abs(x) < 0.18
+    );
+    assert.ok(breastFoldStats.count > 40);
+    assert.ok(
+      breastFoldStats.meanDeg < 10 && breastFoldStats.maxDeg < 28,
+      `Inframammary/axilla transition must be smooth: ${JSON.stringify(breastFoldStats)}`
+    );
+
+    const inguinalBandStats = measureEdgeNormalStats(
+      (x, y, z) => z > 0.0 && y >= pelvisY - 0.12 && y <= waistY - 0.05 && Math.abs(x) < 0.16
+    );
+    const inguinalCreaseStats = measureEdgeNormalStats(
+      (x, y, z) => z > 0.01 && y >= pelvisY - 0.12 && y <= waistY - 0.05 && Math.abs(x) > 0.022 && Math.abs(x) < 0.16
+    );
+    assert.ok(inguinalCreaseStats.count > 40);
+    assert.ok(
+      inguinalBandStats.meanDeg < 9 && inguinalCreaseStats.maxDeg < 28,
+      `Inguinal hip-to-thigh transition must be smooth: band=${JSON.stringify(inguinalBandStats)} crease=${JSON.stringify(inguinalCreaseStats)}`
+    );
+
+    // Verify internal ear patch stays flush/recessed inside temporal skull wall when separateEars is active
+    let maxLoop0X = 0;
+    let maxConchaX = 0;
+    for (let i = 0; i < res.quadMesh.subTags.length; i++) {
+      const st = res.quadMesh.subTags[i];
+      const ax = Math.abs(pos[i * 3]);
+      if (st === 10) maxLoop0X = Math.max(maxLoop0X, ax);
+      else if (st === 15) maxConchaX = Math.max(maxConchaX, ax);
+    }
+    if (maxLoop0X > 0 && maxConchaX > 0) {
+      assert.ok(
+        maxConchaX <= maxLoop0X + 0.001,
+        `Separate-ear internal patch must not protrude past cranial boundary: conchaX=${maxConchaX} vs loop0X=${maxLoop0X}`
+      );
+    }
+  });
+
+  it('maintains smooth sculpted nose sides, tip/columella, nostril shading, and cheek continuity in both refHead and v21 modes', () => {
+    for (const [presetId, sex] of [
+      ['feminine-athletic', 'female'],
+      ['masculine-athletic', 'male'],
+    ] as const) {
+      let prevQuadMesh: ReturnType<typeof generateQuadProceduralBody>['quadMesh'] | null = null;
+      for (const hs of [0, 1]) {
+        const qc = createDefaultQuadAnatomyControls(sex);
+        qc.v21Sculpt.enabled = true;
+        qc.v21Sculpt.headStrength = hs;
+        const res = generateQuadProceduralBody({
+          presetId,
+          lodProfile: 'hero-high',
+          quadControls: qc,
+        });
+
+        assert.equal(res.quadAudit.eulerCharacteristic, 2);
+        assert.equal(res.quadAudit.boundaryEdgeCount, 0);
+        assert.equal(res.quadAudit.degenerateQuadCount, 0);
+        if (prevQuadMesh) {
+          assert.equal(verifyQuadCorrespondence(prevQuadMesh, res.quadMesh).matches, true);
+        }
+        prevQuadMesh = res.quadMesh;
+
+        if (hs === 1 && res.v21Metrics?.enabled) {
+          assert.ok(
+            res.v21Metrics.meanResidualError < 0.0015,
+            `${presetId} hs=${hs} residual ${res.v21Metrics.meanResidualError}`
+          );
+          assert.ok(
+            res.v21Metrics.maxSymErrMm < 0.01,
+            `${presetId} hs=${hs} symErr ${res.v21Metrics.maxSymErrMm}`
+          );
+        }
+
+        const pos = res.quadMesh.positions;
+        const sub = res.quadMesh.subTags;
+        const quads = res.quadMesh.quads;
+        const nQuads = quads.length / 4;
+        const qNorm = new Float32Array(nQuads * 3);
+        const qIsNose = new Uint8Array(nQuads);
+        for (let f = 0; f < nQuads; f++) {
+          const i0 = quads[f * 4];
+          const i1 = quads[f * 4 + 1];
+          const i2 = quads[f * 4 + 2];
+          const i3 = quads[f * 4 + 3];
+          if (sub[i0] === SUBTAG_NOSE || sub[i1] === SUBTAG_NOSE || sub[i2] === SUBTAG_NOSE || sub[i3] === SUBTAG_NOSE) {
+            qIsNose[f] = 1;
+          }
+          const ax = pos[i2 * 3] - pos[i0 * 3];
+          const ay = pos[i2 * 3 + 1] - pos[i0 * 3 + 1];
+          const az = pos[i2 * 3 + 2] - pos[i0 * 3 + 2];
+          const bx = pos[i3 * 3] - pos[i1 * 3];
+          const by = pos[i3 * 3 + 1] - pos[i1 * 3 + 1];
+          const bz = pos[i3 * 3 + 2] - pos[i1 * 3 + 2];
+          const nx = ay * bz - az * by;
+          const ny = az * bx - ax * bz;
+          const nz = ax * by - ay * bx;
+          const len = Math.hypot(nx, ny, nz) || 1;
+          qNorm[f * 3] = nx / len;
+          qNorm[f * 3 + 1] = ny / len;
+          qNorm[f * 3 + 2] = nz / len;
+        }
+
+        const edgeMap = new Map<string, number[]>();
+        for (let f = 0; f < nQuads; f++) {
+          const vs = [quads[f * 4], quads[f * 4 + 1], quads[f * 4 + 2], quads[f * 4 + 3]];
+          for (let e = 0; e < 4; e++) {
+            const a = vs[e];
+            const b = vs[(e + 1) & 3];
+            const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+            let arr = edgeMap.get(key);
+            if (!arr) {
+              arr = [];
+              edgeMap.set(key, arr);
+            }
+            arr.push(f);
+          }
+        }
+
+        let maxIntDeg = 0;
+        let maxBoundDeg = 0;
+        let sumBoundDeg = 0;
+        let cntBound = 0;
+        for (const qs of edgeMap.values()) {
+          if (qs.length !== 2) continue;
+          const n0 = qIsNose[qs[0]];
+          const n1 = qIsNose[qs[1]];
+          if (!n0 && !n1) continue;
+          const dot = Math.max(
+            -1,
+            Math.min(
+              1,
+              qNorm[qs[0] * 3] * qNorm[qs[1] * 3] +
+                qNorm[qs[0] * 3 + 1] * qNorm[qs[1] * 3 + 1] +
+                qNorm[qs[0] * 3 + 2] * qNorm[qs[1] * 3 + 2]
+            )
+          );
+          const deg = (Math.acos(dot) * 180) / Math.PI;
+          if (n0 && n1) {
+            if (deg > maxIntDeg) maxIntDeg = deg;
+          } else {
+            sumBoundDeg += deg;
+            cntBound++;
+            if (deg > maxBoundDeg) maxBoundDeg = deg;
+          }
+        }
+
+        const meanBoundDeg = cntBound > 0 ? sumBoundDeg / cntBound : 0;
+        assert.ok(
+          maxIntDeg < 55,
+          `${presetId} hs=${hs}: expected smooth interior nose quads (<55 deg), got ${maxIntDeg.toFixed(1)}`
+        );
+        assert.ok(
+          maxBoundDeg < 58 && meanBoundDeg < 26,
+          `${presetId} hs=${hs}: expected smooth nose-face seam, got max=${maxBoundDeg.toFixed(1)} mean=${meanBoundDeg.toFixed(1)}`
+        );
+        assert.ok(res.noseMetrics.tipZ > 0.10, `${presetId} hs=${hs}: nose tip must project proudly`);
+        assert.ok(res.noseMetrics.wingWidth > 0.020 && res.noseMetrics.wingWidth < 0.042);
+
+        // Verify bilateral nostril shading sits cleanly tucked inside nose base without lip smudge
+        let shadedCount = 0;
+        const baseRed = res.quadMesh.colors[0];
+        for (let i = 0; i < sub.length; i++) {
+          if (sub[i] === SUBTAG_NOSE && res.quadMesh.colors[i * 3] < baseRed * 0.82) {
+            shadedCount++;
+          }
+        }
+        assert.ok(shadedCount >= 2, `${presetId} hs=${hs}: expected bilateral nostril shading, got ${shadedCount}`);
+      }
+    }
+  });
+
+  it('maintains smooth rounded pelvis inside connection across female v21 and male presets', () => {
+    for (const presetId of [
+      'feminine-athletic',
+      'feminine-average',
+      'masculine-athletic',
+      'masculine-average',
+    ] as const) {
+      const res = generateQuadProceduralBody({ presetId, lodProfile: 'hero-high' });
+      assert.equal(res.quadAudit.eulerCharacteristic, 2, `${presetId}: Euler χ must remain 2`);
+      assert.equal(res.quadAudit.boundaryEdgeCount, 0, `${presetId}: mesh must remain watertight`);
+      assert.equal(res.quadAudit.degenerateQuadCount, 0, `${presetId}: no degenerate quads`);
+
+      const isFemale = presetId.startsWith('feminine');
+      if (isFemale) {
+        assert.ok(
+          (res.v21Metrics?.meanResidualError ?? 1) < 0.0015,
+          `${presetId}: expected <1.5mm v21 residual error, got ${res.v21Metrics?.meanResidualError}`
+        );
+        assert.ok(
+          (res.v21Metrics?.maxSymErrMm ?? 99) < 0.01,
+          `${presetId}: expected <0.01mm bilateral symmetry error, got ${res.v21Metrics?.maxSymErrMm}`
+        );
+      }
+
+      const pos = res.quadMesh.positions;
+      const reg = res.quadMesh.regionIds;
+      const quads = res.quadMesh.quads;
+      const nrm = res.mesh.normals;
+      const nVerts = pos.length / 3;
+      const nQuads = quads.length / 4;
+
+      let yCrotch = Infinity;
+      for (let i = 0; i < nVerts; i++) {
+        if (reg[i] === 4 && Math.abs(pos[i * 3]) < 0.025 && Math.abs(pos[i * 3 + 2]) < 0.05) {
+          if (pos[i * 3 + 1] < yCrotch) yCrotch = pos[i * 3 + 1];
+        }
+      }
+
+      const qNorm = new Float64Array(nQuads * 3);
+      for (let q = 0; q < nQuads; q++) {
+        const a = quads[q * 4];
+        const b = quads[q * 4 + 1];
+        const c = quads[q * 4 + 2];
+        const d = quads[q * 4 + 3];
+        const ax = pos[c * 3] - pos[a * 3];
+        const ay = pos[c * 3 + 1] - pos[a * 3 + 1];
+        const az = pos[c * 3 + 2] - pos[a * 3 + 2];
+        const bx = pos[d * 3] - pos[b * 3];
+        const by = pos[d * 3 + 1] - pos[b * 3 + 1];
+        const bz = pos[d * 3 + 2] - pos[b * 3 + 2];
+        const nx = ay * bz - az * by;
+        const ny = az * bx - ax * bz;
+        const nz = ax * by - ay * bx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        qNorm[q * 3] = nx / len;
+        qNorm[q * 3 + 1] = ny / len;
+        qNorm[q * 3 + 2] = nz / len;
+      }
+
+      const edgeMap = new Map<string, [number, number]>();
+      for (let q = 0; q < nQuads; q++) {
+        const vs = [quads[q * 4], quads[q * 4 + 1], quads[q * 4 + 2], quads[q * 4 + 3]];
+        for (let k = 0; k < 4; k++) {
+          const a = vs[k];
+          const b = vs[(k + 1) & 3];
+          const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+          const prev = edgeMap.get(key);
+          if (prev) prev[1] = q;
+          else edgeMap.set(key, [q, -1]);
+        }
+      }
+
+      let maxFrontDeg = 0;
+      let maxNrmJumpDeg = 0;
+      let maxBackDeg = 0;
+      for (const [key, [q0, q1]] of edgeMap.entries()) {
+        if (q1 < 0) continue;
+        const sep = key.indexOf(':');
+        const u = Number(key.slice(0, sep));
+        const v = Number(key.slice(sep + 1));
+        if (reg[u] !== 4 && reg[v] !== 4) continue;
+        const mx = 0.5 * (pos[u * 3] + pos[v * 3]);
+        const my = 0.5 * (pos[u * 3 + 1] + pos[v * 3 + 1]);
+        const mz = 0.5 * (pos[u * 3 + 2] + pos[v * 3 + 2]);
+        if (Math.abs(mx) > 0.065 || my > yCrotch + 0.085 || my < yCrotch - 0.055) continue;
+
+        const qDot = Math.max(
+          -1,
+          Math.min(
+            1,
+            qNorm[q0 * 3] * qNorm[q1 * 3] +
+              qNorm[q0 * 3 + 1] * qNorm[q1 * 3 + 1] +
+              qNorm[q0 * 3 + 2] * qNorm[q1 * 3 + 2]
+          )
+        );
+        const deg = (Math.acos(qDot) * 180) / Math.PI;
+        if (mz > -0.055) {
+          if (deg > maxFrontDeg) maxFrontDeg = deg;
+          const nDot = Math.max(
+            -1,
+            Math.min(
+              1,
+              nrm[u * 3] * nrm[v * 3] +
+                nrm[u * 3 + 1] * nrm[v * 3 + 1] +
+                nrm[u * 3 + 2] * nrm[v * 3 + 2]
+            )
+          );
+          const nDeg = (Math.acos(nDot) * 180) / Math.PI;
+          if (nDeg > maxNrmJumpDeg) maxNrmJumpDeg = nDeg;
+        } else if (mz < -0.065 && deg > maxBackDeg) {
+          maxBackDeg = deg;
+        }
+      }
+
+      assert.ok(
+        maxFrontDeg < 42,
+        `${presetId}: expected smooth pelvis inside dihedral (<42 deg), got ${maxFrontDeg.toFixed(1)}`
+      );
+      assert.ok(
+        maxNrmJumpDeg < 38,
+        `${presetId}: expected smooth baked vertex normals (<38 deg), got ${maxNrmJumpDeg.toFixed(1)}`
+      );
+      if (isFemale) {
+        assert.ok(
+          maxBackDeg > 50,
+          `${presetId}: posterior gluteal cleft should remain defined (>50 deg), got ${maxBackDeg.toFixed(1)}`
+        );
+      }
+    }
+  });
+});
+
+describe('Soft-Body Secondary Physics (Breasts, Glutes & Upper Thighs / VRMC_springBone 1.0)', () => {
+  it('computes volume-scaled, midline-safe weights for all 8 soft-tissue bones', () => {
+    const fRes = generateQuadProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'player-medium' });
+    const mRes = generateQuadProceduralBody({ presetId: 'masculine-athletic', lodProfile: 'player-medium' });
+    const fLms = fRes.landmarks ?? [];
+    const mLms = mRes.landmarks ?? [];
+
+    const fCtx = resolveSoftBodyContextFromControls({
+      sex: 'female',
+      chestVolume: 0.9,
+      chestProjection: 0.85,
+      gluteVolume: 0.88,
+      thighVolume: 0.82,
+      subTags: fRes.quadMesh.subTags,
+    });
+    const mCtx = resolveSoftBodyContextFromControls({
+      sex: 'male',
+      chestVolume: 0.25,
+      chestProjection: 0.25,
+      gluteVolume: 0.25,
+      thighVolume: 0.25,
+      subTags: mRes.quadMesh.subTags,
+    });
+
+    const fSkin = computeHumanoidSkinWeights(fRes.mesh, fLms, fCtx);
+    const mSkin = computeHumanoidSkinWeights(mRes.mesh, mLms, mCtx);
+
+    assert.equal(fSkin.audit.boneCount, 34);
+    assert.equal(fSkin.audit.zeroWeightVertexCount, 0);
+    assert.ok(fSkin.audit.maxWeightSumError < 1e-4);
+
+    for (const id of SOFT_BODY_ACTIVE_BONE_IDS) {
+      assert.ok(
+        fSkin.audit.boneVertexCoverage[id] > 0,
+        `Expected female ${id} to bind vertices, got ${fSkin.audit.boneVertexCoverage[id]}`
+      );
+    }
+
+    const peakWeightFor = (skin: ReturnType<typeof computeHumanoidSkinWeights>, targetIdx: number): number => {
+      let maxW = 0;
+      for (let i = 0; i < skin.skinIndices.length; i++) {
+        if (skin.skinIndices[i] === targetIdx && skin.skinWeights[i] > maxW) {
+          maxW = skin.skinWeights[i];
+        }
+      }
+      return maxW;
+    };
+
+    const fBust1 = peakWeightFor(fSkin, 26);
+    const mBust1 = peakWeightFor(mSkin, 26);
+    const fGlute = peakWeightFor(fSkin, 30);
+    const mGlute = peakWeightFor(mSkin, 30);
+    const fThigh = peakWeightFor(fSkin, 32);
+    const mThigh = peakWeightFor(mSkin, 32);
+
+    assert.ok(fBust1 > mBust1 * 2.0, `Expected higher female bust1 weight (${fBust1.toFixed(3)} vs ${mBust1.toFixed(3)})`);
+    assert.ok(fGlute > mGlute * 1.8, `Expected higher female glute weight (${fGlute.toFixed(3)} vs ${mGlute.toFixed(3)})`);
+    assert.ok(fThigh > mThigh * 1.5, `Expected higher female thigh weight (${fThigh.toFixed(3)} vs ${mThigh.toFixed(3)})`);
+
+    // Verify strict midline pinning (sternum cleavage & gluteal cleft stay on core bones)
+    const pos = fRes.mesh.positions;
+    for (let v = 0; v < pos.length / 3; v++) {
+      const ax = Math.abs(pos[v * 3]);
+      if (ax >= 0.008) continue;
+      for (let k = 0; k < 4; k++) {
+        assert.ok(
+          fSkin.skinIndices[v * 4 + k] < 26 || fSkin.skinWeights[v * 4 + k] < 1e-4,
+          `Midline vertex ${v} (|x|=${ax.toFixed(4)}) must stay pinned to core bones`
+        );
+      }
+    }
+  });
+
+  it('syncs soft-tissue weights onto fitted cloth garments while keeping rigid plate armor stiff', () => {
+    const res = generateQuadProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'npc-low' });
+    const lms = res.landmarks ?? [];
+    const ctx = resolveSoftBodyContextFromControls({
+      sex: 'female',
+      chestVolume: 0.78,
+      chestProjection: 0.75,
+      gluteVolume: 0.78,
+      thighVolume: 0.72,
+      subTags: res.quadMesh.subTags,
+    });
+
+    const clothBundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      { ...DEFAULT_WARDROBE_CONFIG, top: 'tunic', bottom: 'trousers', boots: 'none', gloves: 'none', capeStyle: 'none', hairStyle: 'bald' },
+      res.quadMesh.subTags,
+      ctx
+    );
+    const plateBundle = assembleCharacterWardrobe(
+      res.mesh,
+      lms,
+      { ...DEFAULT_WARDROBE_CONFIG, top: 'plate-cuirass', bottom: 'plate-greaves', boots: 'none', gloves: 'none', capeStyle: 'none', hairStyle: 'bald' },
+      res.quadMesh.subTags,
+      ctx
+    );
+
+    const countSoft = (piece: { skinIndices: Uint16Array; skinWeights: Float32Array }) => {
+      let c = 0;
+      for (let i = 0; i < piece.skinIndices.length; i++) {
+        if (piece.skinIndices[i] >= 26 && piece.skinWeights[i] > 0.01) c++;
+      }
+      return c;
+    };
+
+    const tunic = clothBundle.pieces.find((p) => p.slot === 'top')!;
+    const trousers = clothBundle.pieces.find((p) => p.slot === 'bottom')!;
+    const cuirass = plateBundle.pieces.find((p) => p.slot === 'top')!;
+    const greaves = plateBundle.pieces.find((p) => p.slot === 'bottom')!;
+
+    assert.ok(countSoft(tunic) > 0, 'Fitted cloth tunic must inherit soft-tissue weights');
+    assert.ok(countSoft(trousers) > 0, 'Fitted trousers must inherit soft-tissue weights');
+    assert.equal(countSoft(cuirass), 0, 'Rigid plate cuirass must stay pinned to core bones');
+    assert.equal(countSoft(greaves), 0, 'Rigid plate greaves must stay pinned to core bones');
+  });
+
+  it('steps stably and frame-rate independently across 30, 60, and 120 fps with cone clamping', () => {
+    const res = generateQuadProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'npc-low' });
+    const lms = res.landmarks ?? [];
+    const ctx = resolveSoftBodyContextFromControls({
+      sex: 'female',
+      chestVolume: 0.8,
+      chestProjection: 0.8,
+      gluteVolume: 0.8,
+      thighVolume: 0.75,
+    });
+
+    const simulateAtFps = (fps: number): number => {
+      const built = buildThreeSkeletonFromLandmarks(lms, res.mesh, ctx);
+      const ctrl = new SoftBodySpringController(built.skeleton, built.nodeById, lms);
+      const pelvis = built.boneById.get('pelvis')!;
+      const restPelvisY = pelvis.position.y;
+      const dt = 1 / fps;
+      let peakOffset = 0;
+      const restTip = ctrl.getActiveBoneWorldOffset('bust1_L')!.clone();
+
+      for (let i = 0; i < Math.round(fps * 0.45); i++) {
+        const t = i * dt;
+        pelvis.position.y = restPelvisY + Math.sin(t * 14) * 0.045;
+        built.rootBone.updateMatrixWorld(true);
+        ctrl.step(dt, DEFAULT_LIVELY_BODY_PHYSICS);
+        const curTip = ctrl.getActiveBoneWorldOffset('bust1_L')!;
+        const delta = curTip.distanceTo(restTip);
+        assert.ok(Number.isFinite(delta), `Non-finite displacement at ${fps} fps`);
+        if (delta > peakOffset) peakOffset = delta;
+      }
+
+      // Extreme teleport impulse must remain finite and cone-clamped
+      pelvis.position.y = restPelvisY + 4.0;
+      built.rootBone.updateMatrixWorld(true);
+      ctrl.step(dt, DEFAULT_LIVELY_BODY_PHYSICS);
+      const postImpulse = ctrl.getActiveBoneWorldOffset('bust1_L')!;
+      assert.ok(Number.isFinite(postImpulse.x) && Number.isFinite(postImpulse.y) && Number.isFinite(postImpulse.z));
+
+      ctrl.reset();
+      built.skeleton.dispose();
+      return peakOffset;
+    };
+
+    const p30 = simulateAtFps(30);
+    const p60 = simulateAtFps(60);
+    const p120 = simulateAtFps(120);
+    assert.ok(p60 > 0.015, `Expected lively displacement at 60 fps, got ${p60.toFixed(4)}m`);
+    assert.ok(
+      Math.abs(p30 - p60) < 0.012 && Math.abs(p60 - p120) < 0.012,
+      `Expected frame-rate independent motion: 30=${p30.toFixed(4)}m, 60=${p60.toFixed(4)}m, 120=${p120.toFixed(4)}m`
+    );
+  });
+
+  it('embeds valid VRMC_springBone 1.0 extension with all 6 chains and colliders in exported .GLB', async () => {
+    const res = generateQuadProceduralBody({ presetId: 'feminine-athletic', lodProfile: 'npc-low' });
+    const lms = res.landmarks ?? [];
+    const ctx = resolveSoftBodyContextFromControls({
+      sex: 'female',
+      chestVolume: 0.72,
+      chestProjection: 0.70,
+      gluteVolume: 0.74,
+      thighVolume: 0.68,
+      subTags: res.quadMesh.subTags,
+    });
+
+    const exported = await exportCharacterToGlb(res.mesh, lms, {
+      characterName: 'Luna SoftBody',
+      includeAnimations: true,
+      subTags: res.quadMesh.subTags,
+      softBodyContext: ctx,
+      bodyPhysics: DEFAULT_LIVELY_BODY_PHYSICS,
+    });
+
+    assert.equal(exported.boneCount, 34);
+    const glb = parseGlbBinaryJson(exported.buffer);
+    assert.equal(glb.totalBytes, exported.buffer.byteLength);
+
+    const extUsed = (glb.json.extensionsUsed as string[] | undefined) ?? [];
+    assert.ok(extUsed.includes('VRMC_springBone'), 'Missing VRMC_springBone in extensionsUsed');
+
+    const sb = (glb.json.extensions as Record<string, unknown>)?.VRMC_springBone as VrmcSpringBoneExtension;
+    assert.ok(sb, 'Missing extensions.VRMC_springBone object');
+    assert.equal(sb.specVersion, '1.0');
+    assert.ok(sb.colliders.length >= 9, `Expected >=9 anatomical colliders, got ${sb.colliders.length}`);
+    assert.ok(sb.colliderGroups.length >= 7);
+    assert.deepEqual(
+      sb.springs.map((s) => s.name),
+      ['Bust_L', 'Bust_R', 'Glute_L', 'Glute_R', 'Thigh_L', 'Thigh_R']
+    );
+
+    const nodes = glb.json.nodes as Array<{ name?: string }>;
+    for (const sp of sb.springs) {
+      assert.ok(sp.center >= 0 && sp.center < nodes.length);
+      for (const j of sp.joints) {
+        assert.ok(j.node >= 0 && j.node < nodes.length);
+      }
+      for (const gi of sp.colliderGroups) {
+        assert.ok(gi >= 0 && gi < sb.colliderGroups.length);
+      }
     }
   });
 });
